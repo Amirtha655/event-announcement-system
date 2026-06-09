@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Event Announcements</title>
+    <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+    <!-- ── HERO HEADER ── -->
+    <header class="hero">
+        <div class="hero-content">
+            <p class="hero-label">LIVE ANNOUNCEMENTS</p>
+            <h1>Event<span class="accent"> Hub</span></h1>
+            <p class="hero-sub">Stay ahead. Subscribe for real-time event alerts.</p>
+        </div>
+    </header>
+
+    <main class="container">
+
+        <!-- ── SUBSCRIBE CARD ── -->
+        <section class="glass-card">
+            <h2 class="card-title">Subscribe to Alerts</h2>
+            <p class="card-desc">Get instant email notifications when new events drop.</p>
+            <form id="subscribeForm" class="form-row">
+                <input
+                    type="email"
+                    id="emailInput"
+                    placeholder="your@email.com"
+                    required
+                    class="input-field"
+                />
+                <button type="submit" class="btn btn-primary">Subscribe</button>
+            </form>
+            <p id="subscribeMsg" class="form-msg"></p>
+        </section>
+
+        <!-- ── CREATE EVENT CARD (Admin) ── -->
+        <section class="glass-card admin-card" id="adminSection">
+            <div class="admin-lock" id="adminLock">
+                <div class="lock-icon">🔒</div>
+                <h2 class="card-title">Admin Area</h2>
+                <p class="card-desc">Enter the admin key to publish or manage events.</p>
+                <div class="form-row">
+                    <input
+                        type="password"
+                        id="adminKeyInput"
+                        placeholder="Enter admin key..."
+                        class="input-field"
+                    />
+                    <button class="btn btn-primary" onclick="unlockAdmin()">Unlock</button>
+                </div>
+                <p id="lockMsg" class="form-msg"></p>
+            </div>
+
+            <div class="admin-panel" id="adminPanel" style="display:none">
+                <div class="admin-panel-header">
+                    <h2 class="card-title">Announce an Event</h2>
+                    <button class="btn-lock" onclick="lockAdmin()" title="Lock admin">🔒 Lock</button>
+                </div>
+                <p class="card-desc">Publish a new event — all subscribers are instantly notified.</p>
+                <form id="eventForm" class="form-stack">
+                    <input
+                        type="text"
+                        id="eventTitle"
+                        placeholder="Event Title"
+                        required
+                        class="input-field"
+                    />
+                    <input
+                        type="date"
+                        id="eventDate"
+                        required
+                        class="input-field"
+                    />
+                    <textarea
+                        id="eventDesc"
+                        placeholder="Short description (optional)"
+                        class="input-field textarea"
+                        rows="3"
+                    ></textarea>
+                    <select id="eventStatus" class="input-field">
+                        <option value="upcoming">Upcoming</option>
+                        <option value="ongoing">Ongoing</option>
+                        <option value="completed">Completed</option>
+                    </select>
+                    <button type="submit" class="btn btn-accent">Publish Event</button>
+                </form>
+                <p id="eventMsg" class="form-msg"></p>
+            </div>
+        </section>
+
+        <!-- ── LIVE EVENTS FEED ── -->
+        <section class="events-section">
+            <div class="feed-header">
+                <h2 class="section-title">Live Events Feed <span id="eventCount" class="event-count"></span></h2>
+                <input
+                    type="text"
+                    id="searchInput"
+                    placeholder="Search events..."
+                    class="input-field search-input"
+                    oninput="filterEvents()"
+                />
+            </div>
+            <div id="eventsGrid" class="events-grid">
+                <p class="loading-text">Loading events...</p>
+            </div>
+            <div id="pagination" class="pagination" style="display:none">
+                <button class="btn-page" id="prevBtn" onclick="changePage(-1)">← Prev</button>
+                <span id="pageInfo" class="page-info"></span>
+                <button class="btn-page" id="nextBtn" onclick="changePage(1)">Next →</button>
+            </div>
+        </section>
+
+    </main>
+
+    <footer class="footer">
+        <p>Serverless Event System &nbsp;|&nbsp; AWS Lambda · DynamoDB · SNS</p>
+    </footer>
+
+    <script src="app.js"></script>
+</body>
+</html>
