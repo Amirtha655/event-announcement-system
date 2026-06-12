@@ -21,6 +21,11 @@ let feedbackMap     = {};   // eventId -> { avg, count, comments: [] }
 let activeEventId   = null;  // event currently open in the feedback modal
 let selectedRating  = 0;     // star rating selected in the modal
 
+// Round 2 features
+let attendeeCounts  = {};   // { eventId: count } from /get-attendee-counts
+let allCategories   = ['General'];
+const REMINDER_KEY  = 'eventHubReminders';   // localStorage key
+
 // ── HELPER: Show a status message ──
 function showMsg(el, text, type) {
     el.textContent = text;
@@ -39,6 +44,9 @@ function unlockAdmin() {
         document.getElementById('adminLock').style.display  = 'none';
         document.getElementById('adminPanel').style.display = 'block';
         sessionStorage.setItem('adminUnlocked', 'true');
+        loadAdminStats();
+        renderCategoryChips();
+        renderPage();   // re-render so admin-only delete buttons appear
     } else {
         msg.textContent = '✗ Incorrect admin key.';
         msg.className   = 'form-msg error';
@@ -60,6 +68,7 @@ if (sessionStorage.getItem('adminUnlocked') === 'true') {
     adminUnlocked = true;
     document.getElementById('adminLock').style.display  = 'none';
     document.getElementById('adminPanel').style.display = 'block';
+    // stats + chips load after categories arrive — see loadCategories()
 }
 
 // Allow pressing Enter in the key input
@@ -77,14 +86,16 @@ subscribeForm.addEventListener('submit', async (e) => {
     btn.disabled = true;
 
     try {
+        const category = document.getElementById('subscribeCategory').value;
         const res = await fetch(`${API_BASE}/subscribe`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email })
+            body: JSON.stringify({ email, category })
         });
         const data = await res.json();
 
         if (res.ok) {
+            sessionStorage.setItem('subscriberEmail', email);   // reused for RSVP pre-fill
             showMsg(subscribeMsg, '✓ ' + data.message, 'success');
             subscribeForm.reset();
         } else {
@@ -111,10 +122,20 @@ eventForm.addEventListener('submit', async (e) => {
 
     try {
         const status = document.getElementById('eventStatus').value;
+        const categories = [...document.getElementById('eventCategories').selectedOptions]
+            .map(o => o.value)
+            .filter(Boolean);
+
         const res = await fetch(`${API_BASE}/create-event`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ title, date, description, status })
+            body: JSON.stringify({
+                title,
+                date,
+                description,
+                status,
+                categories: categories.length ? categories : ['General']
+            })
             // date is in YYYY-MM-DD format from the date picker
         });
         const data = await res.json();
@@ -122,7 +143,8 @@ eventForm.addEventListener('submit', async (e) => {
         if (res.ok) {
             showMsg(eventMsg, '✓ ' + data.message, 'success');
             eventForm.reset();
-            loadEvents(); // refresh the feed immediately
+            loadEvents();           // refresh the feed immediately
+            if (adminUnlocked) loadAdminStats();   // refresh stats
         } else {
             showMsg(eventMsg, '✗ ' + (data.message || 'Failed to create event'), 'error');
         }
@@ -139,10 +161,11 @@ async function loadEvents() {
     eventsGrid.innerHTML = '<p class="loading-text">Loading events...</p>';
 
     try {
-        // Fetch events and feedback together so cards can show ratings
+        // Fetch events, feedback, and attendee counts together
         const [eventsRes] = await Promise.all([
             fetch(`${API_BASE}/get-events`),
-            loadFeedback()
+            loadFeedback(),
+            loadAttendeeCounts()
         ]);
 
         if (!eventsRes.ok) throw new Error('Bad response from server');
@@ -150,12 +173,24 @@ async function loadEvents() {
         allEvents = await eventsRes.json();
         renderEvents(allEvents);
         handleDeepLink();
+        processReminders();   // fire any due browser reminders
 
     } catch (err) {
         eventsGrid.innerHTML = `
             <p class="loading-text" style="color:var(--error)">
                 Could not load events. Make sure your API_BASE URL is set correctly in app.js.
             </p>`;
+    }
+}
+
+// ── LOAD ATTENDEE COUNTS ──
+async function loadAttendeeCounts() {
+    try {
+        const res = await fetch(`${API_BASE}/get-attendee-counts`);
+        if (!res.ok) throw new Error('bad');
+        attendeeCounts = await res.json();
+    } catch (err) {
+        attendeeCounts = {};   // non-critical
     }
 }
 
@@ -233,6 +268,8 @@ function renderPage() {
         completed: { label: 'Completed', cls: 'status-completed' }
     };
 
+    const reminderIds = new Set(getReminders().map(r => r.eventId));
+
     eventsGrid.innerHTML = pageItems.map((ev, i) => {
         const s = statusMap[ev.status || 'upcoming'] || statusMap.upcoming;
         const id = escapeHtml(ev.eventId);
@@ -252,21 +289,43 @@ function renderPage() {
                <span class="rating-num">${fb.avg.toFixed(1)} (${fb.count})</span>`
             : `<span class="rating-empty">No ratings yet</span>`;
 
+        // category chips
+        const cats = Array.isArray(ev.categories) && ev.categories.length ? ev.categories : ['General'];
+        const catChips = cats.map(c => `<span class="cat-chip">${escapeHtml(c)}</span>`).join('');
+
+        // RSVP button (only for upcoming/ongoing)
+        const status = ev.status || 'upcoming';
+        const rsvpCount = attendeeCounts[ev.eventId] || 0;
+        const rsvpBtn = (status === 'upcoming' || status === 'ongoing')
+            ? `<button class="btn-rsvp" onclick="rsvpEvent('${id}', this)">🎟️ I'm attending <span class="rsvp-count">${rsvpCount}</span></button>`
+            : `<span class="rsvp-readonly">🎟️ ${rsvpCount} attended</span>`;
+
+        // reminder bell (only when event has a parseable date and is not past)
+        const evDate = parseEventDate(ev.date);
+        const isFuture = evDate && evDate >= new Date(new Date().toDateString());
+        const remOn = reminderIds.has(ev.eventId);
+        const remindBtn = isFuture
+            ? `<button class="btn-remind ${remOn ? 'on' : ''}" title="${remOn ? 'Reminder set — click to remove' : 'Remind me on the event day'}" onclick="toggleReminder('${id}', this)">${remOn ? '🔔' : '🔕'}</button>`
+            : '';
+
         return `
             <article class="event-card" style="animation-delay:${i * 0.07}s" data-id="${id}">
                 <div class="card-header">
                     <span class="event-tag">EVENT</span>
                     <div class="card-header-right">
                         <span class="status-badge ${s.cls}">${s.label}</span>
+                        ${remindBtn}
                         ${deleteBtn}
                     </div>
                 </div>
                 <h3>${escapeHtml(ev.title)}</h3>
                 <p class="event-date">📅 ${formatDate(ev.date)}</p>
                 ${ev.description ? `<p class="event-desc">${escapeHtml(ev.description)}</p>` : ''}
+                <div class="cat-chips">${catChips}</div>
                 <div class="rating-line">${ratingLine}</div>
                 <div class="card-actions">
                     ${calButtons}
+                    ${rsvpBtn}
                     <button class="btn-review" onclick="openFeedbackModal('${id}')">💬 Rate & Reviews</button>
                 </div>
                 <p class="event-timestamp">${timeAgo(ev.createdAt)}</p>
@@ -505,5 +564,235 @@ document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && feedbackModal.style.display === 'flex') closeFeedbackModal();
 });
 
-// ── INIT: Load events on page open ──
-loadEvents();
+// ═══════════════════════════════════════════════════════════
+//  RSVP
+// ═══════════════════════════════════════════════════════════
+async function rsvpEvent(eventId, btn) {
+    let email = sessionStorage.getItem('subscriberEmail') || '';
+    if (!email) {
+        email = prompt("Enter your email to RSVP (we won't share it):") || '';
+        email = email.trim();
+    }
+    if (!email || !email.includes('@')) return;
+
+    const originalText = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = 'Saving…';
+
+    try {
+        const res = await fetch(`${API_BASE}/rsvp`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ eventId, email })
+        });
+        const data = await res.json();
+
+        if (res.ok) {
+            sessionStorage.setItem('subscriberEmail', email);
+            if (!data.duplicate) {
+                attendeeCounts[eventId] = (attendeeCounts[eventId] || 0) + 1;
+            }
+            btn.innerHTML = `✓ Going · <span class="rsvp-count">${attendeeCounts[eventId] || 1}</span>`;
+            setTimeout(() => { btn.innerHTML = originalText.replace(/>\d+</, `>${attendeeCounts[eventId] || 1}<`); btn.disabled = false; }, 1800);
+        } else {
+            alert(data.message || 'Could not RSVP');
+            btn.innerHTML = originalText;
+            btn.disabled = false;
+        }
+    } catch (err) {
+        alert('Network error — RSVP failed');
+        btn.innerHTML = originalText;
+        btn.disabled = false;
+    }
+}
+
+// ═══════════════════════════════════════════════════════════
+//  CATEGORIES
+// ═══════════════════════════════════════════════════════════
+async function loadCategories() {
+    try {
+        const res = await fetch(`${API_BASE}/get-categories`);
+        if (!res.ok) throw new Error('bad');
+        const list = await res.json();
+        if (Array.isArray(list) && list.length) allCategories = list;
+    } catch (err) {
+        allCategories = ['General'];   // fallback
+    }
+    populateCategorySelects();
+    if (adminUnlocked) renderCategoryChips();
+}
+
+function populateCategorySelects() {
+    const subSel = document.getElementById('subscribeCategory');
+    const evSel  = document.getElementById('eventCategories');
+    if (subSel) {
+        subSel.innerHTML = '<option value="All">All categories</option>' +
+            allCategories.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+    }
+    if (evSel) {
+        evSel.innerHTML = allCategories.map(c =>
+            `<option value="${escapeHtml(c)}" ${c === 'General' ? 'selected' : ''}>${escapeHtml(c)}</option>`
+        ).join('');
+    }
+}
+
+function renderCategoryChips() {
+    const wrap = document.getElementById('categoryChips');
+    if (!wrap) return;
+    wrap.innerHTML = allCategories.map(c => `
+        <span class="manage-chip">
+            ${escapeHtml(c)}
+            ${c === 'General' ? '' : `<button onclick="removeCategory('${escapeHtml(c)}')" title="Remove">×</button>`}
+        </span>
+    `).join('');
+}
+
+async function addCategory() {
+    const input = document.getElementById('newCategoryInput');
+    const msg   = document.getElementById('categoryMsg');
+    const name  = input.value.trim();
+    if (!name) return;
+
+    try {
+        const res = await fetch(`${API_BASE}/add-category`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, adminKey: ADMIN_KEY })
+        });
+        const data = await res.json();
+
+        if (res.ok) {
+            input.value = '';
+            showMsg(msg, '✓ ' + data.message, 'success');
+            await loadCategories();
+        } else {
+            showMsg(msg, '✗ ' + (data.message || 'Failed'), 'error');
+        }
+    } catch (err) {
+        showMsg(msg, '✗ Network error', 'error');
+    }
+}
+
+async function removeCategory(name) {
+    if (!confirm(`Remove category "${name}"?`)) return;
+    const msg = document.getElementById('categoryMsg');
+
+    try {
+        const res = await fetch(`${API_BASE}/remove-category`, {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, adminKey: ADMIN_KEY })
+        });
+        const data = await res.json();
+
+        if (res.ok) {
+            showMsg(msg, '✓ ' + data.message, 'success');
+            await loadCategories();
+        } else {
+            showMsg(msg, '✗ ' + (data.message || 'Failed'), 'error');
+        }
+    } catch (err) {
+        showMsg(msg, '✗ Network error', 'error');
+    }
+}
+
+// ═══════════════════════════════════════════════════════════
+//  BROWSER PUSH REMINDERS (localStorage + Notification API)
+// ═══════════════════════════════════════════════════════════
+function getReminders() {
+    try { return JSON.parse(localStorage.getItem(REMINDER_KEY) || '[]'); }
+    catch { return []; }
+}
+function saveReminders(list) {
+    localStorage.setItem(REMINDER_KEY, JSON.stringify(list));
+}
+
+async function toggleReminder(eventId, btn) {
+    const ev = allEvents.find(e => e.eventId === eventId);
+    if (!ev) return;
+    let list = getReminders();
+    const exists = list.find(r => r.eventId === eventId);
+
+    if (exists) {
+        list = list.filter(r => r.eventId !== eventId);
+        saveReminders(list);
+        btn.classList.remove('on');
+        btn.textContent = '🔕';
+        btn.title = 'Remind me on the event day';
+        return;
+    }
+
+    // Adding — first request permission
+    if ('Notification' in window) {
+        if (Notification.permission === 'default') {
+            const result = await Notification.requestPermission();
+            if (result !== 'granted') {
+                alert("Notification permission was denied. We'll still save the reminder, but you won't see a popup.");
+            }
+        } else if (Notification.permission === 'denied') {
+            alert("Notifications are blocked. Enable them in your browser settings to get reminders.");
+        }
+    }
+
+    list.push({ eventId, title: ev.title, date: ev.date });
+    saveReminders(list);
+    btn.classList.add('on');
+    btn.textContent = '🔔';
+    btn.title = 'Reminder set — click to remove';
+}
+
+function processReminders() {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const today = new Date().toISOString().slice(0, 10);   // YYYY-MM-DD
+    let list = getReminders();
+    let changed = false;
+
+    list = list.filter(r => {
+        if (r.date === today) {
+            try {
+                new Notification(`📅 Event Today: ${r.title}`, {
+                    body: 'Your saved event is happening today. Have fun!',
+                    icon: '/favicon.ico'
+                });
+            } catch (e) { /* ignore */ }
+            changed = true;
+            return false;   // remove after firing
+        }
+        if (r.date && r.date < today) {
+            changed = true;
+            return false;   // stale, drop
+        }
+        return true;
+    });
+
+    if (changed) saveReminders(list);
+}
+
+// ═══════════════════════════════════════════════════════════
+//  ADMIN STATS
+// ═══════════════════════════════════════════════════════════
+async function loadAdminStats() {
+    if (!adminUnlocked) return;
+    const row = document.getElementById('adminStats');
+
+    try {
+        const res = await fetch(`${API_BASE}/admin-stats?adminKey=${encodeURIComponent(ADMIN_KEY)}`);
+        if (!res.ok) throw new Error('stats failed');
+        const s = await res.json();
+
+        document.getElementById('statSubs').textContent    = s.subscriberCount ?? 0;
+        document.getElementById('statEvents').textContent  = s.eventCount      ?? 0;
+        document.getElementById('statReviews').textContent = s.reviewCount     ?? 0;
+        document.getElementById('statRsvps').textContent   = s.rsvpCount       ?? 0;
+        row.style.display = 'grid';
+    } catch (err) {
+        // hide silently if stats endpoint isn't deployed yet
+        row.style.display = 'none';
+    }
+}
+
+// ── INIT: Load categories first (populates dropdowns), then events ──
+loadCategories().finally(() => {
+    if (adminUnlocked) loadAdminStats();
+    loadEvents();
+});

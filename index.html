@@ -42,7 +42,7 @@
             <div class="card-icon-row"><span class="card-icon">📨</span></div>
             <h2 class="card-title">Subscribe to Alerts</h2>
             <p class="card-desc">Get instant email notifications when new events drop.</p>
-            <form id="subscribeForm" class="form-row">
+            <form id="subscribeForm" class="form-stack">
                 <input
                     type="email"
                     id="emailInput"
@@ -50,6 +50,9 @@
                     required
                     class="input-field"
                 />
+                <select id="subscribeCategory" class="input-field" title="Choose which category of events you want to be notified about">
+                    <option value="All">All categories</option>
+                </select>
                 <button type="submit" class="btn btn-primary">Subscribe</button>
             </form>
             <p id="subscribeMsg" class="form-msg"></p>
@@ -75,10 +78,36 @@
 
             <div class="admin-panel" id="adminPanel" style="display:none">
                 <div class="admin-panel-header">
-                    <h2 class="card-title">Announce an Event</h2>
+                    <h2 class="card-title">Admin Control Centre</h2>
                     <button class="btn-lock" onclick="lockAdmin()" title="Lock admin">🔒 Lock</button>
                 </div>
-                <p class="card-desc">Publish a new event — all subscribers are instantly notified.</p>
+
+                <!-- Stats Row -->
+                <div id="adminStats" class="stats-row" style="display:none">
+                    <div class="stat-card">
+                        <div class="stat-icon-big">📨</div>
+                        <div class="stat-val" id="statSubs">—</div>
+                        <div class="stat-label">Subscribers</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon-big">🗓️</div>
+                        <div class="stat-val" id="statEvents">—</div>
+                        <div class="stat-label">Events</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon-big">⭐</div>
+                        <div class="stat-val" id="statReviews">—</div>
+                        <div class="stat-label">Reviews</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon-big">🎟️</div>
+                        <div class="stat-val" id="statRsvps">—</div>
+                        <div class="stat-label">RSVPs</div>
+                    </div>
+                </div>
+
+                <h3 class="sub-section-title">📣 Announce an Event</h3>
+                <p class="card-desc">Publish a new event — all matching subscribers are instantly notified.</p>
                 <form id="eventForm" class="form-stack">
                     <input
                         type="text"
@@ -104,9 +133,27 @@
                         <option value="ongoing">Ongoing</option>
                         <option value="completed">Completed</option>
                     </select>
+                    <div class="cat-picker">
+                        <label class="cat-picker-label">Categories (Ctrl/Cmd-click for multiple)</label>
+                        <select id="eventCategories" class="input-field" multiple size="4"></select>
+                    </div>
                     <button type="submit" class="btn btn-accent">Publish Event</button>
                 </form>
                 <p id="eventMsg" class="form-msg"></p>
+
+                <h3 class="sub-section-title">🏷️ Manage Categories</h3>
+                <p class="card-desc">Add or remove categories that subscribers can filter on.</p>
+                <div class="form-row">
+                    <input
+                        type="text"
+                        id="newCategoryInput"
+                        placeholder="New category (e.g. Tech)"
+                        class="input-field"
+                    />
+                    <button class="btn btn-primary" onclick="addCategory()">Add</button>
+                </div>
+                <div id="categoryChips" class="category-chips"></div>
+                <p id="categoryMsg" class="form-msg"></p>
             </div>
         </section>
 
