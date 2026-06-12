@@ -3,24 +3,43 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Event Announcements</title>
+    <title>Event Hub — Live Announcements</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Sora:wght@400;600;700;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="style.css" />
 </head>
 <body>
 
+    <!-- ── ANIMATED BACKGROUND ── -->
+    <div class="bg-scene" aria-hidden="true">
+        <div class="aurora aurora-1"></div>
+        <div class="aurora aurora-2"></div>
+        <div class="aurora aurora-3"></div>
+        <div class="bg-grid"></div>
+    </div>
+
     <!-- ── HERO HEADER ── -->
     <header class="hero">
         <div class="hero-content">
-            <p class="hero-label">LIVE ANNOUNCEMENTS</p>
+            <span class="hero-badge"><span class="pulse-dot"></span>LIVE ANNOUNCEMENTS</span>
             <h1>Event<span class="accent"> Hub</span></h1>
-            <p class="hero-sub">Stay ahead. Subscribe for real-time event alerts.</p>
+            <p class="hero-sub">Stay ahead. Subscribe for real-time event alerts — powered by a fully serverless cloud.</p>
+            <div class="hero-stats">
+                <div class="stat"><span class="stat-icon">⚡</span>Serverless</div>
+                <div class="stat-sep"></div>
+                <div class="stat"><span class="stat-icon">📬</span>Instant Alerts</div>
+                <div class="stat-sep"></div>
+                <div class="stat"><span class="stat-icon">🔒</span>Secure by Design</div>
+            </div>
         </div>
     </header>
 
     <main class="container">
 
         <!-- ── SUBSCRIBE CARD ── -->
-        <section class="glass-card">
+        <section class="glass-card card-glow-purple">
+            <div class="card-icon-row"><span class="card-icon">📨</span></div>
             <h2 class="card-title">Subscribe to Alerts</h2>
             <p class="card-desc">Get instant email notifications when new events drop.</p>
             <form id="subscribeForm" class="form-row">
@@ -116,7 +135,8 @@
     </main>
 
     <footer class="footer">
-        <p>Serverless Event System &nbsp;|&nbsp; AWS Lambda · DynamoDB · SNS</p>
+        <p class="footer-brand">Event<span class="accent"> Hub</span></p>
+        <p>Serverless Event System &nbsp;·&nbsp; AWS Lambda · DynamoDB · SNS · API Gateway</p>
     </footer>
 
     <!-- ── FEEDBACK MODAL ── -->
