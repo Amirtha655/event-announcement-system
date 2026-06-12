@@ -16,6 +16,11 @@ let currentPage    = 1;
 const PAGE_SIZE    = 6;
 let adminUnlocked  = false;
 
+let allFeedback     = [];   // raw feedback items from /get-feedback
+let feedbackMap     = {};   // eventId -> { avg, count, comments: [] }
+let activeEventId   = null;  // event currently open in the feedback modal
+let selectedRating  = 0;     // star rating selected in the modal
+
 // ── HELPER: Show a status message ──
 function showMsg(el, text, type) {
     el.textContent = text;
@@ -134,18 +139,67 @@ async function loadEvents() {
     eventsGrid.innerHTML = '<p class="loading-text">Loading events...</p>';
 
     try {
-        const res = await fetch(`${API_BASE}/get-events`);
+        // Fetch events and feedback together so cards can show ratings
+        const [eventsRes] = await Promise.all([
+            fetch(`${API_BASE}/get-events`),
+            loadFeedback()
+        ]);
 
-        if (!res.ok) throw new Error('Bad response from server');
+        if (!eventsRes.ok) throw new Error('Bad response from server');
 
-        allEvents = await res.json();
+        allEvents = await eventsRes.json();
         renderEvents(allEvents);
+        handleDeepLink();
 
     } catch (err) {
         eventsGrid.innerHTML = `
             <p class="loading-text" style="color:var(--error)">
                 Could not load events. Make sure your API_BASE URL is set correctly in app.js.
             </p>`;
+    }
+}
+
+// ── LOAD FEEDBACK & AGGREGATE ──
+async function loadFeedback() {
+    try {
+        const res = await fetch(`${API_BASE}/get-feedback`);
+        if (!res.ok) throw new Error('Bad feedback response');
+        allFeedback = await res.json();
+    } catch (err) {
+        allFeedback = [];   // feedback is non-critical — fail silently
+    }
+    feedbackMap = buildFeedbackMap(allFeedback);
+}
+
+function buildFeedbackMap(list) {
+    const map = {};
+    list.forEach(f => {
+        const id = f.eventId;
+        if (!id) return;
+        if (!map[id]) map[id] = { sum: 0, count: 0, comments: [] };
+        const rating = Number(f.rating) || 0;
+        map[id].sum   += rating;
+        map[id].count += 1;
+        if (f.comment) map[id].comments.push({ rating, comment: f.comment, createdAt: f.createdAt });
+    });
+    // finalise: compute average and sort comments newest-first
+    Object.values(map).forEach(m => {
+        m.avg = m.count ? (m.sum / m.count) : 0;
+        m.comments.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+    });
+    return map;
+}
+
+// ── DEEP LINK (?event=<id>) ──
+function handleDeepLink() {
+    const id = new URLSearchParams(window.location.search).get('event');
+    if (!id) return;
+    // make sure the target event is on the current (first) page, then highlight it
+    const card = document.querySelector(`.event-card[data-id="${CSS.escape(id)}"]`);
+    if (card) {
+        card.classList.add('highlight');
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setTimeout(() => card.classList.remove('highlight'), 3000);
     }
 }
 
@@ -181,11 +235,26 @@ function renderPage() {
 
     eventsGrid.innerHTML = pageItems.map((ev, i) => {
         const s = statusMap[ev.status || 'upcoming'] || statusMap.upcoming;
+        const id = escapeHtml(ev.eventId);
         const deleteBtn = adminUnlocked
-            ? `<button class="btn-delete" title="Delete event" onclick="deleteEvent('${escapeHtml(ev.eventId)}', this)">✕</button>`
+            ? `<button class="btn-delete" title="Delete event" onclick="deleteEvent('${id}', this)">✕</button>`
             : '';
+
+        // calendar / .ics buttons only when the date is a real parseable date
+        const calButtons = parseEventDate(ev.date)
+            ? `<button class="btn-cal"   onclick="window.open(googleCalUrl('${id}'), '_blank')">📅 Calendar</button>
+               <button class="btn-ics"   onclick="downloadIcs('${id}')">⬇️ .ics</button>`
+            : '';
+
+        // rating summary line
+        const fb = feedbackMap[ev.eventId];
+        const ratingLine = fb && fb.count
+            ? `<span class="rating-stars">${'★'.repeat(Math.round(fb.avg))}${'☆'.repeat(5 - Math.round(fb.avg))}</span>
+               <span class="rating-num">${fb.avg.toFixed(1)} (${fb.count})</span>`
+            : `<span class="rating-empty">No ratings yet</span>`;
+
         return `
-            <article class="event-card" style="animation-delay:${i * 0.07}s" data-id="${escapeHtml(ev.eventId)}">
+            <article class="event-card" style="animation-delay:${i * 0.07}s" data-id="${id}">
                 <div class="card-header">
                     <span class="event-tag">EVENT</span>
                     <div class="card-header-right">
@@ -196,6 +265,12 @@ function renderPage() {
                 <h3>${escapeHtml(ev.title)}</h3>
                 <p class="event-date">📅 ${formatDate(ev.date)}</p>
                 ${ev.description ? `<p class="event-desc">${escapeHtml(ev.description)}</p>` : ''}
+                <div class="rating-line">${ratingLine}</div>
+                <div class="card-actions">
+                    ${calButtons}
+                    <button class="btn-share" onclick="shareEvent('${id}')">🔗 Share</button>
+                    <button class="btn-review" onclick="openFeedbackModal('${id}')">💬 Rate & Reviews</button>
+                </div>
                 <p class="event-timestamp">${timeAgo(ev.createdAt)}</p>
             </article>
         `;
@@ -286,6 +361,230 @@ function escapeHtml(str) {
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
 }
+
+// ═══════════════════════════════════════════════════════════
+//  CALENDAR & SHARING
+// ═══════════════════════════════════════════════════════════
+
+// Returns a Date object for YYYY-MM-DD (or any parseable date), else null
+function parseEventDate(dateStr) {
+    if (!dateStr) return null;
+    const d = new Date(dateStr + 'T00:00:00');
+    return isNaN(d) ? null : d;
+}
+
+// Date -> YYYYMMDD (for all-day calendar entries)
+function toCalDate(d) {
+    const y  = d.getFullYear();
+    const m  = String(d.getMonth() + 1).padStart(2, '0');
+    const da = String(d.getDate()).padStart(2, '0');
+    return `${y}${m}${da}`;
+}
+
+// Build a Google Calendar "add event" URL for the given event id
+function googleCalUrl(eventId) {
+    const ev = allEvents.find(e => e.eventId === eventId);
+    if (!ev) return '#';
+    const start = parseEventDate(ev.date);
+    if (!start) return '#';
+    const end = new Date(start);
+    end.setDate(end.getDate() + 1); // all-day event spans one day
+
+    const params = new URLSearchParams({
+        action:  'TEMPLATE',
+        text:    ev.title || 'Event',
+        dates:   `${toCalDate(start)}/${toCalDate(end)}`,
+        details: ev.description || ''
+    });
+    return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+
+// RFC-5545 text escaping for .ics fields
+function icsEscape(str) {
+    return String(str || '')
+        .replace(/\\/g, '\\\\')
+        .replace(/;/g, '\\;')
+        .replace(/,/g, '\\,')
+        .replace(/\r?\n/g, '\\n');
+}
+
+// Generate and download an .ics file for the event
+function downloadIcs(eventId) {
+    const ev = allEvents.find(e => e.eventId === eventId);
+    if (!ev) return;
+    const start = parseEventDate(ev.date);
+    if (!start) return;
+    const end = new Date(start);
+    end.setDate(end.getDate() + 1);
+
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+
+    const ics = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//Event Hub//EN',
+        'BEGIN:VEVENT',
+        `UID:${eventId}@eventhub`,
+        `DTSTAMP:${stamp}`,
+        `DTSTART;VALUE=DATE:${toCalDate(start)}`,
+        `DTEND;VALUE=DATE:${toCalDate(end)}`,
+        `SUMMARY:${icsEscape(ev.title)}`,
+        `DESCRIPTION:${icsEscape(ev.description)}`,
+        'END:VEVENT',
+        'END:VCALENDAR'
+    ].join('\r\n');
+
+    const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href     = url;
+    a.download = `${(ev.title || 'event').replace(/[^a-z0-9]+/gi, '_')}.ics`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+}
+
+// Share an event via the Web Share API, or copy a deep-link to clipboard
+async function shareEvent(eventId) {
+    const ev   = allEvents.find(e => e.eventId === eventId);
+    const url  = `${location.origin}${location.pathname}?event=${encodeURIComponent(eventId)}`;
+    const text = ev ? `Check out "${ev.title}" on Event Hub` : 'Check out this event';
+
+    if (navigator.share) {
+        try {
+            await navigator.share({ title: ev ? ev.title : 'Event Hub', text, url });
+            return;
+        } catch (err) {
+            if (err.name === 'AbortError') return; // user cancelled
+        }
+    }
+    // Fallback: copy link to clipboard
+    try {
+        await navigator.clipboard.writeText(url);
+        showToast('🔗 Link copied to clipboard!');
+    } catch (err) {
+        showToast('Could not copy link');
+    }
+}
+
+// ── TOAST ──
+let toastTimer = null;
+function showToast(message) {
+    const toast = document.getElementById('toast');
+    toast.textContent = message;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('show'), 3000);
+}
+
+// ═══════════════════════════════════════════════════════════
+//  FEEDBACK / REVIEWS
+// ═══════════════════════════════════════════════════════════
+
+const feedbackModal = document.getElementById('feedbackModal');
+
+// Wire up the interactive star selector once
+document.querySelectorAll('#starRating span').forEach(star => {
+    star.addEventListener('click', () => {
+        selectedRating = Number(star.dataset.val);
+        paintStars(selectedRating);
+    });
+    star.addEventListener('mouseenter', () => paintStars(Number(star.dataset.val)));
+});
+document.getElementById('starRating').addEventListener('mouseleave', () => paintStars(selectedRating));
+
+function paintStars(n) {
+    document.querySelectorAll('#starRating span').forEach(s => {
+        s.classList.toggle('active', Number(s.dataset.val) <= n);
+    });
+}
+
+function openFeedbackModal(eventId) {
+    const ev = allEvents.find(e => e.eventId === eventId);
+    activeEventId  = eventId;
+    selectedRating = 0;
+    paintStars(0);
+    document.getElementById('feedbackComment').value = '';
+    document.getElementById('feedbackMsg').textContent = '';
+    document.getElementById('modalEventTitle').textContent = ev ? `Rate: ${ev.title}` : 'Rate this event';
+
+    renderReviews(eventId);
+    feedbackModal.style.display = 'flex';
+}
+
+function closeFeedbackModal() {
+    // Inner modal clicks call event.stopPropagation(), so reaching here means
+    // either the overlay backdrop or the × button was clicked — close in both cases.
+    feedbackModal.style.display = 'none';
+    activeEventId = null;
+}
+
+function renderReviews(eventId) {
+    const list = document.getElementById('reviewList');
+    const fb   = feedbackMap[eventId];
+    if (!fb || !fb.comments.length) {
+        list.innerHTML = '<p class="loading-text">No reviews yet. Be the first!</p>';
+        return;
+    }
+    list.innerHTML = fb.comments.map(c => `
+        <div class="review-item">
+            <span class="review-stars">${'★'.repeat(c.rating)}${'☆'.repeat(5 - c.rating)}</span>
+            <p class="review-text">${escapeHtml(c.comment)}</p>
+            <span class="review-time">${timeAgo(c.createdAt)}</span>
+        </div>
+    `).join('');
+}
+
+async function submitFeedback() {
+    if (!activeEventId) return;
+    const msg = document.getElementById('feedbackMsg');
+
+    if (selectedRating < 1) {
+        msg.textContent = '✗ Please select a star rating.';
+        msg.className   = 'form-msg error';
+        return;
+    }
+
+    const comment = document.getElementById('feedbackComment').value.trim();
+    const btn     = document.getElementById('feedbackSubmitBtn');
+    btn.disabled    = true;
+    btn.textContent = 'Submitting...';
+
+    try {
+        const res = await fetch(`${API_BASE}/submit-feedback`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ eventId: activeEventId, rating: selectedRating, comment })
+        });
+        const data = await res.json();
+
+        if (res.ok) {
+            msg.textContent = '✓ Thanks for your feedback!';
+            msg.className   = 'form-msg success';
+            await loadFeedback();          // refresh aggregates
+            renderReviews(activeEventId);  // update modal review list
+            renderPage();                  // update card rating summary
+            selectedRating = 0;
+            paintStars(0);
+            document.getElementById('feedbackComment').value = '';
+        } else {
+            msg.textContent = '✗ ' + (data.message || 'Failed to submit');
+            msg.className   = 'form-msg error';
+        }
+    } catch (err) {
+        msg.textContent = '✗ Network error while submitting.';
+        msg.className   = 'form-msg error';
+    } finally {
+        btn.disabled    = false;
+        btn.textContent = 'Submit Review';
+    }
+}
+
+// Close modal on Escape
+document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && feedbackModal.style.display === 'flex') closeFeedbackModal();
+});
 
 // ── INIT: Load events on page open ──
 loadEvents();

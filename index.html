@@ -119,6 +119,41 @@
         <p>Serverless Event System &nbsp;|&nbsp; AWS Lambda · DynamoDB · SNS</p>
     </footer>
 
+    <!-- ── FEEDBACK MODAL ── -->
+    <div id="feedbackModal" class="modal-overlay" style="display:none" onclick="closeFeedbackModal(event)">
+        <div class="modal" onclick="event.stopPropagation()">
+            <button class="modal-close" onclick="closeFeedbackModal()" title="Close">✕</button>
+            <h2 class="card-title" id="modalEventTitle">Rate this event</h2>
+            <p class="card-desc">Share your experience and read what others thought.</p>
+
+            <div class="star-rating" id="starRating">
+                <span data-val="1">★</span>
+                <span data-val="2">★</span>
+                <span data-val="3">★</span>
+                <span data-val="4">★</span>
+                <span data-val="5">★</span>
+            </div>
+
+            <textarea
+                id="feedbackComment"
+                placeholder="Write a comment (optional)..."
+                class="input-field textarea"
+                rows="3"
+            ></textarea>
+            <button class="btn btn-accent" id="feedbackSubmitBtn" onclick="submitFeedback()">Submit Review</button>
+            <p id="feedbackMsg" class="form-msg"></p>
+
+            <div class="review-divider"></div>
+            <h3 class="reviews-title">Reviews</h3>
+            <div id="reviewList" class="review-list">
+                <p class="loading-text">No reviews yet.</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── TOAST ── -->
+    <div id="toast" class="toast"></div>
+
     <script src="app.js"></script>
 </body>
 </html>
