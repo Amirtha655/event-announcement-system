@@ -431,8 +431,6 @@ input[type="date"].input-field::-webkit-calendar-picker-indicator {
 }
 .card-actions button:hover { transform: translateY(-2px); }
 .btn-cal:hover    { background: rgba(56,189,248,0.12);  border-color: rgba(56,189,248,0.35); }
-.btn-ics:hover    { background: rgba(167,139,250,0.12); border-color: rgba(167,139,250,0.35); }
-.btn-share:hover  { background: rgba(52,211,153,0.12);  border-color: rgba(52,211,153,0.35); }
 .btn-review:hover { background: rgba(251,191,36,0.12);  border-color: rgba(251,191,36,0.35); }
 
 /* ── HIGHLIGHT (deep-link target) ── */
@@ -527,27 +525,6 @@ input[type="date"].input-field::-webkit-calendar-picker-indicator {
 .review-stars { color: #fbbf24; font-size: 0.85rem; letter-spacing: 1px; }
 .review-text  { color: var(--text); font-size: 0.88rem; margin: 6px 0 4px; line-height: 1.5; }
 .review-time  { color: var(--muted); font-size: 0.75rem; opacity: 0.7; }
-
-/* ── TOAST ── */
-.toast {
-    position: fixed;
-    bottom: 28px;
-    left: 50%;
-    transform: translateX(-50%) translateY(20px);
-    background: #11152a;
-    border: 1px solid rgba(167,139,250,0.35);
-    color: var(--text);
-    padding: 12px 22px;
-    border-radius: 12px;
-    font-size: 0.88rem;
-    font-weight: 600;
-    box-shadow: 0 10px 40px rgba(0,0,0,0.5);
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.3s, transform 0.3s;
-    z-index: 1100;
-}
-.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
 /* ── RESPONSIVE ── */
 @media (max-width: 600px) {

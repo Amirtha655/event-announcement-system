@@ -240,10 +240,9 @@ function renderPage() {
             ? `<button class="btn-delete" title="Delete event" onclick="deleteEvent('${id}', this)">✕</button>`
             : '';
 
-        // calendar / .ics buttons only when the date is a real parseable date
+        // calendar button only when the date is a real parseable date
         const calButtons = parseEventDate(ev.date)
-            ? `<button class="btn-cal"   onclick="window.open(googleCalUrl('${id}'), '_blank')">📅 Calendar</button>
-               <button class="btn-ics"   onclick="downloadIcs('${id}')">⬇️ .ics</button>`
+            ? `<button class="btn-cal" onclick="window.open(googleCalUrl('${id}'), '_blank')">📅 Calendar</button>`
             : '';
 
         // rating summary line
@@ -268,7 +267,6 @@ function renderPage() {
                 <div class="rating-line">${ratingLine}</div>
                 <div class="card-actions">
                     ${calButtons}
-                    <button class="btn-share" onclick="shareEvent('${id}')">🔗 Share</button>
                     <button class="btn-review" onclick="openFeedbackModal('${id}')">💬 Rate & Reviews</button>
                 </div>
                 <p class="event-timestamp">${timeAgo(ev.createdAt)}</p>
@@ -363,7 +361,7 @@ function escapeHtml(str) {
 }
 
 // ═══════════════════════════════════════════════════════════
-//  CALENDAR & SHARING
+//  CALENDAR
 // ═══════════════════════════════════════════════════════════
 
 // Returns a Date object for YYYY-MM-DD (or any parseable date), else null
@@ -397,85 +395,6 @@ function googleCalUrl(eventId) {
         details: ev.description || ''
     });
     return `https://calendar.google.com/calendar/render?${params.toString()}`;
-}
-
-// RFC-5545 text escaping for .ics fields
-function icsEscape(str) {
-    return String(str || '')
-        .replace(/\\/g, '\\\\')
-        .replace(/;/g, '\\;')
-        .replace(/,/g, '\\,')
-        .replace(/\r?\n/g, '\\n');
-}
-
-// Generate and download an .ics file for the event
-function downloadIcs(eventId) {
-    const ev = allEvents.find(e => e.eventId === eventId);
-    if (!ev) return;
-    const start = parseEventDate(ev.date);
-    if (!start) return;
-    const end = new Date(start);
-    end.setDate(end.getDate() + 1);
-
-    const stamp = new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
-
-    const ics = [
-        'BEGIN:VCALENDAR',
-        'VERSION:2.0',
-        'PRODID:-//Event Hub//EN',
-        'BEGIN:VEVENT',
-        `UID:${eventId}@eventhub`,
-        `DTSTAMP:${stamp}`,
-        `DTSTART;VALUE=DATE:${toCalDate(start)}`,
-        `DTEND;VALUE=DATE:${toCalDate(end)}`,
-        `SUMMARY:${icsEscape(ev.title)}`,
-        `DESCRIPTION:${icsEscape(ev.description)}`,
-        'END:VEVENT',
-        'END:VCALENDAR'
-    ].join('\r\n');
-
-    const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
-    const url  = URL.createObjectURL(blob);
-    const a    = document.createElement('a');
-    a.href     = url;
-    a.download = `${(ev.title || 'event').replace(/[^a-z0-9]+/gi, '_')}.ics`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-}
-
-// Share an event via the Web Share API, or copy a deep-link to clipboard
-async function shareEvent(eventId) {
-    const ev   = allEvents.find(e => e.eventId === eventId);
-    const url  = `${location.origin}${location.pathname}?event=${encodeURIComponent(eventId)}`;
-    const text = ev ? `Check out "${ev.title}" on Event Hub` : 'Check out this event';
-
-    if (navigator.share) {
-        try {
-            await navigator.share({ title: ev ? ev.title : 'Event Hub', text, url });
-            return;
-        } catch (err) {
-            if (err.name === 'AbortError') return; // user cancelled
-        }
-    }
-    // Fallback: copy link to clipboard
-    try {
-        await navigator.clipboard.writeText(url);
-        showToast('🔗 Link copied to clipboard!');
-    } catch (err) {
-        showToast('Could not copy link');
-    }
-}
-
-// ── TOAST ──
-let toastTimer = null;
-function showToast(message) {
-    const toast = document.getElementById('toast');
-    toast.textContent = message;
-    toast.classList.add('show');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toast.classList.remove('show'), 3000);
 }
 
 // ═══════════════════════════════════════════════════════════
