@@ -29,15 +29,28 @@ def lambda_handler(event, context):
         # Check if subscription already exists — unsubscribe first if attributes differ
         subs = sns.list_subscriptions_by_topic(TopicArn=SNS_TOPIC_ARN).get('Subscriptions', [])
         for sub in subs:
-            if sub['Endpoint'] == email:
-                # Check if attributes match
-                current_attrs = sub.get('Attributes', {})
-                if new_attrs.get('FilterPolicy') != current_attrs.get('FilterPolicy'):
-                    sns.unsubscribe(SubscriptionArn=sub['SubscriptionArn'])
-                else:
-                    # Already subscribed with same filter — idempotent success
-                    return _resp(200, {'message': f'You are already subscribed with this filter. Confirmation email sent to {email}.'})
+            if sub['Endpoint'] != email:
+                continue
+
+            arn = sub['SubscriptionArn']
+
+            # Pending (not yet confirmed) subscriptions have a placeholder ARN and
+            # cannot be unsubscribed. Just resend the confirmation for the new filter.
+            if arn in ('PendingConfirmation', 'Deleted'):
                 break
+
+            # list_* doesn't return the FilterPolicy, so fetch it to compare
+            attrs       = sns.get_subscription_attributes(SubscriptionArn=arn).get('Attributes', {})
+            current_fp  = attrs.get('FilterPolicy')   # JSON string or None
+            desired_fp  = new_attrs.get('FilterPolicy')
+
+            if _same_policy(current_fp, desired_fp):
+                # Already subscribed with same filter — idempotent success
+                return _resp(200, {'message': f'You are already subscribed to {email} with this filter.'})
+
+            # Filter changed — remove the confirmed subscription, then resubscribe below
+            sns.unsubscribe(SubscriptionArn=arn)
+            break
 
         # Subscribe with new attributes
         kwargs = {
@@ -54,6 +67,13 @@ def lambda_handler(event, context):
 
     except Exception as e:
         return _resp(500, {'message': str(e)})
+
+
+def _same_policy(current_fp, desired_fp):
+    """Compare two FilterPolicy JSON strings (or None) regardless of key order."""
+    cur = json.loads(current_fp) if current_fp else None
+    des = json.loads(desired_fp) if desired_fp else None
+    return cur == des
 
 
 def _resp(status, body):
