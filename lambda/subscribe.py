@@ -35,9 +35,10 @@ def lambda_handler(event, context):
             arn = sub['SubscriptionArn']
 
             # Pending (not yet confirmed) subscriptions have a placeholder ARN and
-            # cannot be unsubscribed. Just resend the confirmation for the new filter.
+            # cannot be unsubscribed OR changed. Ask the user to confirm the
+            # existing email first (or wait for it to expire) rather than crash.
             if arn in ('PendingConfirmation', 'Deleted'):
-                break
+                return _resp(200, {'message': f'You already have a pending subscription for {email}. Please check your inbox and click the confirmation link first.'})
 
             # list_* doesn't return the FilterPolicy, so fetch it to compare
             attrs       = sns.get_subscription_attributes(SubscriptionArn=arn).get('Attributes', {})
