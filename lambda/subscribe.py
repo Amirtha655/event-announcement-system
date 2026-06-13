@@ -21,17 +21,32 @@ def lambda_handler(event, context):
         if not email or '@' not in email:
             return _resp(400, {'message': 'Invalid email address'})
 
+        # Build new subscription attributes
+        new_attrs = {}
+        if category and category.lower() != 'all':
+            new_attrs['FilterPolicy'] = json.dumps({'category': [category]})
+
+        # Check if subscription already exists — unsubscribe first if attributes differ
+        subs = sns.list_subscriptions_by_topic(TopicArn=SNS_TOPIC_ARN).get('Subscriptions', [])
+        for sub in subs:
+            if sub['Endpoint'] == email:
+                # Check if attributes match
+                current_attrs = sub.get('Attributes', {})
+                if new_attrs.get('FilterPolicy') != current_attrs.get('FilterPolicy'):
+                    sns.unsubscribe(SubscriptionArn=sub['SubscriptionArn'])
+                else:
+                    # Already subscribed with same filter — idempotent success
+                    return _resp(200, {'message': f'You are already subscribed with this filter. Confirmation email sent to {email}.'})
+                break
+
+        # Subscribe with new attributes
         kwargs = {
             'TopicArn': SNS_TOPIC_ARN,
             'Protocol': 'email',
             'Endpoint': email
         }
-
-        # Category-based filter (Feature 3). Empty/missing = receive all events.
-        if category and category.lower() != 'all':
-            kwargs['Attributes'] = {
-                'FilterPolicy': json.dumps({'category': [category]})
-            }
+        if new_attrs:
+            kwargs['Attributes'] = new_attrs
 
         sns.subscribe(**kwargs)
 
