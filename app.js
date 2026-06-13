@@ -33,6 +33,15 @@ function showMsg(el, text, type) {
     setTimeout(() => { el.textContent = ''; el.className = 'form-msg'; }, 5000);
 }
 
+// ── TAB NAVIGATION ──
+function switchTab(name) {
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById('tab-' + name).classList.add('active');
+    document.querySelector(`.tab-btn[data-tab="${name}"]`).classList.add('active');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
 // ── ADMIN LOCK / UNLOCK ──
 const ADMIN_KEY = 'admin@123';   // change this to your own secret key
 

@@ -35,7 +35,22 @@
         </div>
     </header>
 
+    <!-- ── TAB NAVIGATION ── -->
+    <nav class="tab-nav">
+        <div class="tab-nav-inner">
+            <button class="tab-btn active" data-tab="browse" onclick="switchTab('browse')">
+                <span class="tab-icon">🎫</span> Browse Events
+            </button>
+            <button class="tab-btn" data-tab="admin" onclick="switchTab('admin')">
+                <span class="tab-icon">🛠️</span> Admin Dashboard
+            </button>
+        </div>
+    </nav>
+
     <main class="container">
+
+      <!-- ══════════ TAB PANEL: BROWSE ══════════ -->
+      <div class="tab-panel active" id="tab-browse">
 
         <!-- ── SUBSCRIBE CARD ── -->
         <section class="glass-card card-glow-purple">
@@ -57,6 +72,33 @@
             </form>
             <p id="subscribeMsg" class="form-msg"></p>
         </section>
+
+        <!-- ── LIVE EVENTS FEED ── -->
+        <section class="events-section">
+            <div class="feed-header">
+                <h2 class="section-title">Live Events Feed <span id="eventCount" class="event-count"></span></h2>
+                <input
+                    type="text"
+                    id="searchInput"
+                    placeholder="Search events..."
+                    class="input-field search-input"
+                    oninput="filterEvents()"
+                />
+            </div>
+            <div id="eventsGrid" class="events-grid">
+                <p class="loading-text">Loading events...</p>
+            </div>
+            <div id="pagination" class="pagination" style="display:none">
+                <button class="btn-page" id="prevBtn" onclick="changePage(-1)">← Prev</button>
+                <span id="pageInfo" class="page-info"></span>
+                <button class="btn-page" id="nextBtn" onclick="changePage(1)">Next →</button>
+            </div>
+        </section>
+
+      </div><!-- /tab-browse -->
+
+      <!-- ══════════ TAB PANEL: ADMIN ══════════ -->
+      <div class="tab-panel" id="tab-admin">
 
         <!-- ── CREATE EVENT CARD (Admin) ── -->
         <section class="glass-card admin-card" id="adminSection">
@@ -157,27 +199,7 @@
             </div>
         </section>
 
-        <!-- ── LIVE EVENTS FEED ── -->
-        <section class="events-section">
-            <div class="feed-header">
-                <h2 class="section-title">Live Events Feed <span id="eventCount" class="event-count"></span></h2>
-                <input
-                    type="text"
-                    id="searchInput"
-                    placeholder="Search events..."
-                    class="input-field search-input"
-                    oninput="filterEvents()"
-                />
-            </div>
-            <div id="eventsGrid" class="events-grid">
-                <p class="loading-text">Loading events...</p>
-            </div>
-            <div id="pagination" class="pagination" style="display:none">
-                <button class="btn-page" id="prevBtn" onclick="changePage(-1)">← Prev</button>
-                <span id="pageInfo" class="page-info"></span>
-                <button class="btn-page" id="nextBtn" onclick="changePage(1)">Next →</button>
-            </div>
-        </section>
+      </div><!-- /tab-admin -->
 
     </main>
 
