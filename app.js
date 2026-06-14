@@ -53,9 +53,7 @@ function unlockAdmin() {
         document.getElementById('adminLock').style.display  = 'none';
         document.getElementById('adminPanel').style.display = 'block';
         sessionStorage.setItem('adminUnlocked', 'true');
-        loadAdminStats();
-        renderCategoryChips();
-        renderPage();   // re-render so admin-only delete buttons appear
+        initAdminDashboard();   // loads stats, events table, subscribers, reviews, demand
     } else {
         msg.textContent = '✗ Incorrect admin key.';
         msg.className   = 'form-msg error';
@@ -800,8 +798,369 @@ async function loadAdminStats() {
     }
 }
 
+// ═══════════════════════════════════════════════════════════
+//  ADMIN DASHBOARD  (sub-tabs, events manager, subscribers
+//  explorer, events-in-demand, reviews, edit modal)
+// ═══════════════════════════════════════════════════════════
+
+// extra admin state
+let allSubscribers = [];          // [{email, categories, status}]
+let attendeesMap   = {};          // { eventId: [emails] }  (full lists, admin only)
+let explorerCat    = null;        // currently drilled-into category
+
+// ── Sub-tab navigation ──
+function switchAdminSub(name) {
+    document.querySelectorAll('.subpanel').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.subnav-btn[data-sub]').forEach(b => b.classList.remove('active'));
+    document.getElementById('sub-' + name).classList.add('active');
+    const btn = document.querySelector(`.subnav-btn[data-sub="${name}"]`);
+    if (btn) btn.classList.add('active');
+}
+
+// ── Master loader: pull everything the dashboard needs ──
+async function initAdminDashboard() {
+    loadAdminStats();
+    renderCategoryChips();
+    renderPage();                 // delete buttons on browse cards
+    renderEventsAdminTable();     // uses allEvents (+ counts)
+
+    await Promise.all([loadSubscribers(), loadAdminAttendees()]);
+
+    renderEventsAdminTable();     // re-render now that counts are richer
+    renderDemandList();
+    renderExplorerCategories();
+    renderAdminReviews();
+}
+
+function refreshAdminData() {
+    explorerCat = null;
+    Promise.all([loadEvents(), loadFeedback()]).then(() => initAdminDashboard());
+}
+
+// helper: attendee count for an event (prefer full admin map)
+function rsvpCountFor(eventId) {
+    if (attendeesMap[eventId]) return attendeesMap[eventId].length;
+    return attendeeCounts[eventId] || 0;
+}
+
+// ── Load full subscriber list (admin) ──
+async function loadSubscribers() {
+    try {
+        const res = await fetch(`${API_BASE}/get-subscribers?adminKey=${encodeURIComponent(ADMIN_KEY)}`);
+        if (!res.ok) throw new Error('subs failed');
+        const data = await res.json();
+        allSubscribers = data.subscribers || [];
+    } catch (err) {
+        allSubscribers = [];
+    }
+}
+
+// ── Load full attendee lists (admin) ──
+async function loadAdminAttendees() {
+    try {
+        const res = await fetch(`${API_BASE}/get-attendees?adminKey=${encodeURIComponent(ADMIN_KEY)}`);
+        if (!res.ok) throw new Error('attendees failed');
+        const data = await res.json();
+        attendeesMap = data.attendees || {};
+    } catch (err) {
+        attendeesMap = {};
+    }
+}
+
+// ═══ EVENTS MANAGER TABLE ═══
+function renderEventsAdminTable() {
+    const wrap = document.getElementById('eventsAdminTable');
+    if (!wrap) return;
+    if (!allEvents.length) {
+        wrap.innerHTML = '<p class="loading-text">No events yet.</p>';
+        return;
+    }
+
+    const rows = allEvents.map(ev => {
+        const id  = escapeHtml(ev.eventId);
+        const cats = (Array.isArray(ev.categories) && ev.categories.length ? ev.categories : ['General'])
+            .map(c => `<span class="cat-chip">${escapeHtml(c)}</span>`).join(' ');
+        return `
+            <tr>
+                <td data-label="Title"><strong>${escapeHtml(ev.title)}</strong></td>
+                <td data-label="Date">${formatDate(ev.date)}</td>
+                <td data-label="Status"><span class="status-badge status-${ev.status || 'upcoming'}">${ev.status || 'upcoming'}</span></td>
+                <td data-label="Categories">${cats}</td>
+                <td data-label="RSVPs"><span class="rsvp-count">${rsvpCountFor(ev.eventId)}</span></td>
+                <td data-label="Actions" class="row-actions">
+                    <button class="mini-btn edit" onclick="openEditModal('${id}')">✏️ Edit</button>
+                    <button class="mini-btn del" onclick="deleteEvent('${id}', this)">🗑️ Delete</button>
+                </td>
+            </tr>`;
+    }).join('');
+
+    wrap.innerHTML = `
+        <table class="admin-table">
+            <thead><tr>
+                <th>Title</th><th>Date</th><th>Status</th><th>Categories</th><th>RSVPs</th><th>Actions</th>
+            </tr></thead>
+            <tbody>${rows}</tbody>
+        </table>`;
+}
+
+// ═══ EDIT EVENT MODAL ═══
+function openEditModal(eventId) {
+    const ev = allEvents.find(e => e.eventId === eventId);
+    if (!ev) return;
+    document.getElementById('editEventId').value = ev.eventId;
+    document.getElementById('editTitle').value   = ev.title || '';
+    document.getElementById('editDate').value    = ev.date || '';
+    document.getElementById('editDesc').value    = ev.description || '';
+    document.getElementById('editStatus').value  = ev.status || 'upcoming';
+
+    // populate categories multi-select, pre-selecting current ones
+    const sel = document.getElementById('editCategories');
+    const current = Array.isArray(ev.categories) ? ev.categories : ['General'];
+    sel.innerHTML = allCategories.map(c =>
+        `<option value="${escapeHtml(c)}" ${current.includes(c) ? 'selected' : ''}>${escapeHtml(c)}</option>`
+    ).join('');
+
+    document.getElementById('editMsg').textContent = '';
+    document.getElementById('editModal').style.display = 'flex';
+}
+
+function closeEditModal(e) {
+    if (e && e.target !== e.currentTarget) return;
+    document.getElementById('editModal').style.display = 'none';
+}
+
+document.getElementById('editForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById('editMsg');
+    const btn = e.target.querySelector('button');
+    const eventId = document.getElementById('editEventId').value;
+    const categories = Array.from(document.getElementById('editCategories').selectedOptions).map(o => o.value);
+
+    btn.disabled = true; btn.textContent = 'Saving…';
+    try {
+        const res = await fetch(`${API_BASE}/update-event`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                adminKey:    ADMIN_KEY,
+                eventId,
+                title:       document.getElementById('editTitle').value.trim(),
+                date:        document.getElementById('editDate').value.trim(),
+                description: document.getElementById('editDesc').value.trim(),
+                status:      document.getElementById('editStatus').value,
+                categories:  categories.length ? categories : ['General']
+            })
+        });
+        const data = await res.json();
+        if (res.ok) {
+            showMsg(msg, '✓ ' + data.message, 'success');
+            await loadEvents();          // refresh cards + data
+            renderEventsAdminTable();
+            renderDemandList();
+            setTimeout(closeEditModal, 800);
+        } else {
+            showMsg(msg, '✗ ' + (data.message || 'Update failed'), 'error');
+        }
+    } catch (err) {
+        showMsg(msg, '✗ Network error', 'error');
+    } finally {
+        btn.disabled = false; btn.textContent = 'Save Changes';
+    }
+});
+
+// ═══ EVENTS IN DEMAND ═══
+function renderDemandList() {
+    const wrap = document.getElementById('demandList');
+    if (!wrap) return;
+    const ranked = [...allEvents]
+        .map(ev => ({ ev, count: rsvpCountFor(ev.eventId) }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 8);
+
+    if (!ranked.length || ranked.every(r => r.count === 0)) {
+        wrap.innerHTML = '<p class="loading-text">No RSVPs yet — once people start attending, your hottest events show here.</p>';
+        return;
+    }
+
+    const max = ranked[0].count || 1;
+    wrap.innerHTML = ranked.map((r, i) => {
+        const pct = Math.round((r.count / max) * 100);
+        return `
+            <div class="demand-row">
+                <span class="demand-rank">#${i + 1}</span>
+                <div class="demand-main">
+                    <div class="demand-title">${escapeHtml(r.ev.title)}</div>
+                    <div class="demand-bar"><span style="width:${pct}%"></span></div>
+                </div>
+                <span class="demand-count">${r.count} 🎟️</span>
+            </div>`;
+    }).join('');
+}
+
+// ═══ SUBSCRIBERS EXPLORER (categories → events → audience) ═══
+
+// count confirmed subscribers who would receive a given category
+function subsForCategory(cat) {
+    return allSubscribers.filter(s =>
+        s.status === 'confirmed' &&
+        (s.categories.includes('All') || s.categories.includes(cat))
+    );
+}
+
+function renderExplorerCategories() {
+    explorerCat = null;
+    const grid = document.getElementById('explorerCategories');
+    document.getElementById('explorerEvents').style.display = 'none';
+    document.getElementById('explorerDetail').style.display = 'none';
+    grid.style.display = 'grid';
+    document.getElementById('explorerCrumb').innerHTML = '';
+
+    if (!grid) return;
+    grid.innerHTML = allCategories.map(cat => {
+        const subCount = subsForCategory(cat).length;
+        const evCount  = allEvents.filter(ev =>
+            (Array.isArray(ev.categories) ? ev.categories : ['General']).includes(cat)
+        ).length;
+        return `
+            <button class="explorer-card" onclick="openExplorerCategory('${escapeHtml(cat)}')">
+                <span class="explorer-card-icon">🏷️</span>
+                <span class="explorer-card-title">${escapeHtml(cat)}</span>
+                <span class="explorer-card-meta">${evCount} event${evCount !== 1 ? 's' : ''} · ${subCount} subscriber${subCount !== 1 ? 's' : ''}</span>
+            </button>`;
+    }).join('');
+}
+
+function openExplorerCategory(cat) {
+    explorerCat = cat;
+    document.getElementById('explorerCategories').style.display = 'none';
+    document.getElementById('explorerDetail').style.display = 'none';
+    const grid = document.getElementById('explorerEvents');
+    grid.style.display = 'grid';
+
+    document.getElementById('explorerCrumb').innerHTML =
+        `<button class="crumb-link" onclick="renderExplorerCategories()">All categories</button> <span class="crumb-sep">›</span> <span class="crumb-current">${escapeHtml(cat)}</span>`;
+
+    const evs = allEvents.filter(ev =>
+        (Array.isArray(ev.categories) ? ev.categories : ['General']).includes(cat)
+    );
+
+    if (!evs.length) {
+        grid.innerHTML = '<p class="loading-text">No events in this category yet.</p>';
+        return;
+    }
+
+    grid.innerHTML = evs.map(ev => `
+        <button class="explorer-card" onclick="openExplorerEvent('${escapeHtml(ev.eventId)}')">
+            <span class="explorer-card-icon">📅</span>
+            <span class="explorer-card-title">${escapeHtml(ev.title)}</span>
+            <span class="explorer-card-meta">${formatDate(ev.date)} · ${rsvpCountFor(ev.eventId)} attending</span>
+        </button>`).join('');
+}
+
+function openExplorerEvent(eventId) {
+    const ev = allEvents.find(e => e.eventId === eventId);
+    if (!ev) return;
+    document.getElementById('explorerCategories').style.display = 'none';
+    document.getElementById('explorerEvents').style.display = 'none';
+    const box = document.getElementById('explorerDetail');
+    box.style.display = 'block';
+
+    const cats = Array.isArray(ev.categories) ? ev.categories : ['General'];
+
+    document.getElementById('explorerCrumb').innerHTML =
+        `<button class="crumb-link" onclick="renderExplorerCategories()">All categories</button> <span class="crumb-sep">›</span> ` +
+        `<button class="crumb-link" onclick="openExplorerCategory('${escapeHtml(explorerCat || cats[0])}')">${escapeHtml(explorerCat || cats[0])}</button> ` +
+        `<span class="crumb-sep">›</span> <span class="crumb-current">${escapeHtml(ev.title)}</span>`;
+
+    // audience = confirmed subscribers receiving any of this event's categories
+    const audience = allSubscribers.filter(s =>
+        s.status === 'confirmed' &&
+        (s.categories.includes('All') || cats.some(c => s.categories.includes(c)))
+    );
+    const audienceEmails = audience.map(s => s.email);
+
+    const attending = attendeesMap[eventId] || [];
+    const attendingSet = new Set(attending.map(e => e.toLowerCase()));
+
+    // not attending = audience who haven't RSVPed
+    const notAttending = audienceEmails.filter(e => !attendingSet.has(e.toLowerCase()));
+
+    const list = (arr, empty) => arr.length
+        ? `<ul class="people-list">${arr.map(e => `<li>${escapeHtml(e)}</li>`).join('')}</ul>`
+        : `<p class="people-empty">${empty}</p>`;
+
+    box.innerHTML = `
+        <div class="detail-card">
+            <h4 class="detail-title">${escapeHtml(ev.title)}</h4>
+            <div class="detail-meta">
+                <span class="status-badge status-${ev.status || 'upcoming'}">${ev.status || 'upcoming'}</span>
+                <span>📅 ${formatDate(ev.date)}</span>
+                <span>${cats.map(c => `<span class="cat-chip">${escapeHtml(c)}</span>`).join(' ')}</span>
+            </div>
+            ${ev.description ? `<p class="detail-desc">${escapeHtml(ev.description)}</p>` : ''}
+
+            <div class="audience-grid">
+                <div class="audience-col">
+                    <div class="audience-head">✅ Attending <span class="audience-num">${attending.length}</span></div>
+                    ${list(attending, 'No RSVPs yet.')}
+                </div>
+                <div class="audience-col">
+                    <div class="audience-head">⏳ Not attending <span class="audience-num">${notAttending.length}</span></div>
+                    ${list(notAttending, 'Everyone in the audience has RSVPed!')}
+                </div>
+                <div class="audience-col">
+                    <div class="audience-head">📨 Receives this <span class="audience-num">${audienceEmails.length}</span></div>
+                    ${list(audienceEmails, 'No subscribers match these categories.')}
+                </div>
+            </div>
+        </div>`;
+}
+
+// ═══ ADMIN REVIEWS (all, grouped by event) ═══
+function renderAdminReviews() {
+    const wrap = document.getElementById('adminReviews');
+    if (!wrap) return;
+    if (!allFeedback.length) {
+        wrap.innerHTML = '<p class="loading-text">No reviews yet.</p>';
+        return;
+    }
+
+    // group by eventId
+    const byEvent = {};
+    allFeedback.forEach(f => { (byEvent[f.eventId] = byEvent[f.eventId] || []).push(f); });
+
+    const titleFor = id => {
+        const ev = allEvents.find(e => e.eventId === id);
+        return ev ? ev.title : 'Unknown event';
+    };
+
+    wrap.innerHTML = Object.keys(byEvent).map(id => {
+        const items = byEvent[id].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+        const avg = (items.reduce((s, f) => s + (f.rating || 0), 0) / items.length).toFixed(1);
+        const reviews = items.map(f => `
+            <div class="admin-review">
+                <span class="review-stars">${'★'.repeat(f.rating)}${'☆'.repeat(5 - f.rating)}</span>
+                ${f.comment ? `<p class="review-text">${escapeHtml(f.comment)}</p>` : '<p class="review-text muted">No comment</p>'}
+                <span class="review-time">${timeAgo(f.createdAt)}</span>
+            </div>`).join('');
+        return `
+            <div class="review-group">
+                <div class="review-group-head">
+                    <strong>${escapeHtml(titleFor(id))}</strong>
+                    <span class="rating-num">★ ${avg} · ${items.length} review${items.length !== 1 ? 's' : ''}</span>
+                </div>
+                ${reviews}
+            </div>`;
+    }).join('');
+}
+
+// Close edit modal on Escape
+document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && document.getElementById('editModal').style.display === 'flex') closeEditModal();
+});
+
 // ── INIT: Load categories first (populates dropdowns), then events ──
-loadCategories().finally(() => {
-    if (adminUnlocked) loadAdminStats();
-    loadEvents();
+loadCategories().finally(async () => {
+    await loadEvents();
+    if (adminUnlocked) initAdminDashboard();
 });

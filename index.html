@@ -148,54 +148,79 @@
                     </div>
                 </div>
 
-                <h3 class="sub-section-title">📣 Announce an Event</h3>
-                <p class="card-desc">Publish a new event — all matching subscribers are instantly notified.</p>
-                <form id="eventForm" class="form-stack">
-                    <input
-                        type="text"
-                        id="eventTitle"
-                        placeholder="Event Title"
-                        required
-                        class="input-field"
-                    />
-                    <input
-                        type="date"
-                        id="eventDate"
-                        required
-                        class="input-field"
-                    />
-                    <textarea
-                        id="eventDesc"
-                        placeholder="Short description (optional)"
-                        class="input-field textarea"
-                        rows="3"
-                    ></textarea>
-                    <select id="eventStatus" class="input-field">
-                        <option value="upcoming">Upcoming</option>
-                        <option value="ongoing">Ongoing</option>
-                        <option value="completed">Completed</option>
-                    </select>
-                    <div class="cat-picker">
-                        <label class="cat-picker-label">Categories (Ctrl/Cmd-click for multiple)</label>
-                        <select id="eventCategories" class="input-field" multiple size="4"></select>
-                    </div>
-                    <button type="submit" class="btn btn-accent">Publish Event</button>
-                </form>
-                <p id="eventMsg" class="form-msg"></p>
-
-                <h3 class="sub-section-title">🏷️ Manage Categories</h3>
-                <p class="card-desc">Add or remove categories that subscribers can filter on.</p>
-                <div class="form-row">
-                    <input
-                        type="text"
-                        id="newCategoryInput"
-                        placeholder="New category (e.g. Tech)"
-                        class="input-field"
-                    />
-                    <button class="btn btn-primary" onclick="addCategory()">Add</button>
+                <!-- Admin sub-navigation -->
+                <div class="subnav" id="adminSubnav">
+                    <button class="subnav-btn active" data-sub="overview" onclick="switchAdminSub('overview')">📊 Overview</button>
+                    <button class="subnav-btn" data-sub="events"      onclick="switchAdminSub('events')">📅 Events</button>
+                    <button class="subnav-btn" data-sub="subscribers" onclick="switchAdminSub('subscribers')">👥 Subscribers</button>
+                    <button class="subnav-btn" data-sub="reviews"     onclick="switchAdminSub('reviews')">⭐ Reviews</button>
+                    <button class="subnav-btn refresh-btn" onclick="refreshAdminData()" title="Reload all dashboard data">⟳</button>
                 </div>
-                <div id="categoryChips" class="category-chips"></div>
-                <p id="categoryMsg" class="form-msg"></p>
+
+                <!-- ═══ SUB-PANEL: OVERVIEW ═══ -->
+                <div class="subpanel active" id="sub-overview">
+                    <h3 class="sub-section-title">🔥 Events in Demand</h3>
+                    <p class="card-desc">Events ranked by RSVP count — your most popular announcements.</p>
+                    <div id="demandList" class="demand-list"><p class="loading-text">Unlock to load…</p></div>
+                </div>
+
+                <!-- ═══ SUB-PANEL: EVENTS (manage + add + categories) ═══ -->
+                <div class="subpanel" id="sub-events">
+                    <h3 class="sub-section-title">📣 Announce an Event</h3>
+                    <p class="card-desc">Publish a new event — all matching subscribers are instantly notified.</p>
+                    <form id="eventForm" class="form-stack">
+                        <input type="text" id="eventTitle" placeholder="Event Title" required class="input-field" />
+                        <input type="date" id="eventDate" required class="input-field" />
+                        <textarea id="eventDesc" placeholder="Short description (optional)" class="input-field textarea" rows="3"></textarea>
+                        <select id="eventStatus" class="input-field">
+                            <option value="upcoming">Upcoming</option>
+                            <option value="ongoing">Ongoing</option>
+                            <option value="completed">Completed</option>
+                        </select>
+                        <div class="cat-picker">
+                            <label class="cat-picker-label">Categories (Ctrl/Cmd-click for multiple)</label>
+                            <select id="eventCategories" class="input-field" multiple size="4"></select>
+                        </div>
+                        <button type="submit" class="btn btn-accent">Publish Event</button>
+                    </form>
+                    <p id="eventMsg" class="form-msg"></p>
+
+                    <h3 class="sub-section-title">🗂️ Manage Events</h3>
+                    <p class="card-desc">Edit or delete any existing event.</p>
+                    <div id="eventsAdminTable" class="admin-table-wrap"><p class="loading-text">Unlock to load…</p></div>
+
+                    <h3 class="sub-section-title">🏷️ Manage Categories</h3>
+                    <p class="card-desc">Add or remove categories that subscribers can filter on.</p>
+                    <div class="form-row">
+                        <input type="text" id="newCategoryInput" placeholder="New category (e.g. Tech)" class="input-field" />
+                        <button class="btn btn-primary" onclick="addCategory()">Add</button>
+                    </div>
+                    <div id="categoryChips" class="category-chips"></div>
+                    <p id="categoryMsg" class="form-msg"></p>
+                </div>
+
+                <!-- ═══ SUB-PANEL: SUBSCRIBERS (drill-down explorer) ═══ -->
+                <div class="subpanel" id="sub-subscribers">
+                    <h3 class="sub-section-title">👥 Subscribers Explorer</h3>
+                    <p class="card-desc" id="explorerHint">Pick a category to see its events, then a event to see who receives it and who's attending.</p>
+
+                    <!-- Breadcrumb -->
+                    <div class="breadcrumb" id="explorerCrumb"></div>
+
+                    <!-- Level 1: categories -->
+                    <div id="explorerCategories" class="explorer-grid"><p class="loading-text">Unlock to load…</p></div>
+                    <!-- Level 2: events in category -->
+                    <div id="explorerEvents" class="explorer-grid" style="display:none"></div>
+                    <!-- Level 3: event detail + audience -->
+                    <div id="explorerDetail" style="display:none"></div>
+                </div>
+
+                <!-- ═══ SUB-PANEL: REVIEWS ═══ -->
+                <div class="subpanel" id="sub-reviews">
+                    <h3 class="sub-section-title">⭐ All Reviews</h3>
+                    <p class="card-desc">Every rating and comment your attendees left, grouped by event.</p>
+                    <div id="adminReviews" class="admin-reviews"><p class="loading-text">Unlock to load…</p></div>
+                </div>
             </div>
         </section>
 
@@ -237,6 +262,33 @@
             <div id="reviewList" class="review-list">
                 <p class="loading-text">No reviews yet.</p>
             </div>
+        </div>
+    </div>
+
+    <!-- ── EDIT EVENT MODAL (Admin) ── -->
+    <div id="editModal" class="modal-overlay" style="display:none" onclick="closeEditModal(event)">
+        <div class="modal" onclick="event.stopPropagation()">
+            <button class="modal-close" onclick="closeEditModal()" title="Close">✕</button>
+            <h2 class="card-title">✏️ Edit Event</h2>
+            <p class="card-desc">Update the details and save. Subscribers are not re-notified.</p>
+
+            <input type="hidden" id="editEventId" />
+            <form id="editForm" class="form-stack">
+                <input type="text" id="editTitle" placeholder="Event Title" required class="input-field" />
+                <input type="date" id="editDate" required class="input-field" />
+                <textarea id="editDesc" placeholder="Short description (optional)" class="input-field textarea" rows="3"></textarea>
+                <select id="editStatus" class="input-field">
+                    <option value="upcoming">Upcoming</option>
+                    <option value="ongoing">Ongoing</option>
+                    <option value="completed">Completed</option>
+                </select>
+                <div class="cat-picker">
+                    <label class="cat-picker-label">Categories (Ctrl/Cmd-click for multiple)</label>
+                    <select id="editCategories" class="input-field" multiple size="4"></select>
+                </div>
+                <button type="submit" class="btn btn-accent">Save Changes</button>
+            </form>
+            <p id="editMsg" class="form-msg"></p>
         </div>
     </div>
 
