@@ -1,8 +1,9 @@
 # Event Hub — Deployment Checklist (Round 2)
 
-**Last updated:** 2026-06-12  
+**Last updated:** 2026-06-14  
 **Region:** ap-south-1 (Mumbai)  
-**Status:** All 14 lambdas + frontend files committed to git
+**Account ID:** 647106553742  
+**Status:** 17 lambdas + frontend files committed to git
 
 ---
 
@@ -10,6 +11,107 @@
 1. Follow **PHASE A–G** below in order (~2 hours)
 2. Keep a notepad open for ARNs
 3. Test after each phase using the provided checklist
+4. **NEW: PHASE H** adds the 3 admin-dashboard lambdas — do this last
+
+---
+
+## ⭐ PHASE H — Admin Dashboard Lambdas (Round 3)
+
+These 3 functions power the new Admin Dashboard (events manager, subscribers
+explorer, reviews). Do this AFTER the rest of the deploy is working.
+
+### H.1 — Create 3 IAM roles
+
+**IAM → Roles → Create role → Lambda → attach AWSLambdaBasicExecutionRole →
+add inline policy → name it.**
+
+**Role `SubscribersReadRole`** — inline policy:
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["sns:ListSubscriptionsByTopic", "sns:GetSubscriptionAttributes"],
+      "Resource": "*"
+    }
+  ]
+}
+```
+
+**Role `AttendeesReadRole`** — inline policy:
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "dynamodb:Scan",
+      "Resource": "arn:aws:dynamodb:ap-south-1:647106553742:table/Attendees"
+    }
+  ]
+}
+```
+
+**Role `EventUpdateRole`** — inline policy:
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "dynamodb:UpdateItem",
+      "Resource": "arn:aws:dynamodb:ap-south-1:647106553742:table/Events"
+    }
+  ]
+}
+```
+
+> Shortcut: you can REUSE existing roles instead of making new ones —
+> `AttendeeCountsRole` already scans Attendees, and `StatusUpdaterRole`
+> already updates Events. Only `get_subscribers` truly needs a new policy.
+
+### H.2 — Create 3 Lambda functions
+
+For each: **Lambda → Create function → Author from scratch → Python 3.12 →
+pick role → Create → Code tab → paste source → Deploy → Configuration →
+Environment variables → add vars below.**
+
+| Function name | Source file | Role | Env vars |
+|---|---|---|---|
+| `GetSubscribersFunction` | `lambda/get_subscribers.py` | SubscribersReadRole | `SNS_TOPIC_ARN=arn:aws:sns:ap-south-1:647106553742:EventAnnouncementTopic`<br>`ADMIN_KEY=admin@123` |
+| `GetAttendeesFunction` | `lambda/get_attendees.py` | AttendeesReadRole | `ATTENDEES_TABLE=Attendees`<br>`ADMIN_KEY=admin@123` |
+| `UpdateEventFunction` | `lambda/update_event.py` | EventUpdateRole | `EVENTS_TABLE=Events`<br>`ADMIN_KEY=admin@123` |
+
+### H.3 — Add 3 API Gateway routes
+
+**API Gateway → EventAnnouncementAPI → root `/` → Create resource (Enable CORS)
+→ Create method → Lambda proxy → pick function.**
+
+| Path | Method | Function |
+|---|---|---|
+| `/get-subscribers` | GET | `GetSubscribersFunction` |
+| `/get-attendees` | GET | `GetAttendeesFunction` |
+| `/update-event` | POST | `UpdateEventFunction` |
+
+Then **Deploy API → prod** (critical — routes don't go live until you deploy).
+
+### H.4 — Re-upload frontend to S3
+
+Upload the updated `index.html`, `app.js`, `style.css` to your S3 bucket.
+
+### H.5 — Test
+
+1. Open site → **Admin Dashboard** tab → unlock (`admin@123`)
+2. **Overview** → "Events in Demand" bars appear
+3. **Events** → table lists events; click ✏️ Edit → change title → Save → row updates
+4. **Subscribers** → click a category → click an event → see Attending / Not
+   attending / Receives-this columns
+5. **Reviews** → all reviews grouped by event
+
+If a panel shows "Unlock to load…" forever, open DevTools (F12) → Network →
+look for a red `403`/`500` on `/get-subscribers`, `/get-attendees`, or
+`/update-event`, and check that function's `ADMIN_KEY` env var.
 
 ---
 
