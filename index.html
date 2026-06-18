@@ -157,7 +157,8 @@
             <div class="sidebar-brand">Event<span class="accent"> Hub</span><span class="sidebar-role">Organizer</span></div>
             <nav class="sidebar-nav">
                 <button class="side-link active" data-sub="overview"    onclick="switchAdminSub('overview')"><span>📊</span> Overview</button>
-                <button class="side-link"        data-sub="events"      onclick="switchAdminSub('events')"><span>📅</span> Events</button>
+                <button class="side-link"        data-sub="events"      onclick="switchAdminSub('events')"><span>📅</span> Add Event</button>
+                <button class="side-link"        data-sub="manage"      onclick="switchAdminSub('manage')"><span>🗂️</span> Manage</button>
                 <button class="side-link"        data-sub="subscribers" onclick="switchAdminSub('subscribers')"><span>👥</span> Subscribers</button>
                 <button class="side-link"        data-sub="reviews"     onclick="switchAdminSub('reviews')"><span>⭐</span> Reviews</button>
             </nav>
@@ -225,7 +226,10 @@
                         <button type="submit" class="btn btn-accent">Publish Event</button>
                     </form>
                     <p id="eventMsg" class="form-msg"></p>
+                </div>
 
+                <!-- ═══ SUB-PANEL: MANAGE (events table + categories) ═══ -->
+                <div class="subpanel" id="sub-manage">
                     <h3 class="sub-section-title">🗂️ Manage Events</h3>
                     <p class="card-desc">Edit or delete any existing event.</p>
                     <div id="eventsAdminTable" class="admin-table-wrap"><p class="loading-text">Loading…</p></div>
