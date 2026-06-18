@@ -33,55 +33,138 @@ function showMsg(el, text, type) {
     setTimeout(() => { el.textContent = ''; el.className = 'form-msg'; }, 5000);
 }
 
-// ── TAB NAVIGATION ──
-function switchTab(name) {
-    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
-    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-    document.getElementById('tab-' + name).classList.add('active');
-    document.querySelector(`.tab-btn[data-tab="${name}"]`).classList.add('active');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+// ═══════════════════════════════════════════════════════════
+//  GATE / AUTH  (Attendee vs Organizer, browser-only accounts)
+// ═══════════════════════════════════════════════════════════
+const USERS_KEY   = 'eventHubUsers';     // { email: password }
+const SESSION_KEY = 'eventHubSession';   // { role, email }
+let authMode = 'login';                  // 'login' | 'register'
+
+function getUsers()      { try { return JSON.parse(localStorage.getItem(USERS_KEY) || '{}'); } catch { return {}; } }
+function saveUsers(u)    { localStorage.setItem(USERS_KEY, JSON.stringify(u)); }
+function getSession()    { try { return JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch { return null; } }
+function saveSession(s)  { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); }
+function clearSession()  { localStorage.removeItem(SESSION_KEY); }
+
+// show one of: 'gate' | 'attendee' | 'organizer'
+function showScreen(which) {
+    document.getElementById('gateScreen').style.display   = which === 'gate'      ? 'flex'  : 'none';
+    document.getElementById('attendeeApp').style.display  = which === 'attendee'  ? 'block' : 'none';
+    document.getElementById('organizerApp').style.display = which === 'organizer' ? 'block' : 'none';
 }
 
-// ── ADMIN LOCK / UNLOCK ──
-const ADMIN_KEY = 'admin@123';   // change this to your own secret key
+// Step 1 — pick a role
+function chooseRole(role) {
+    document.getElementById('roleChoice').style.display    = 'none';
+    document.getElementById('attendeeAuth').style.display  = role === 'attendee'  ? 'block' : 'none';
+    document.getElementById('organizerAuth').style.display = role === 'organizer' ? 'block' : 'none';
+}
 
-function unlockAdmin() {
-    const input = document.getElementById('adminKeyInput').value;
-    const msg   = document.getElementById('lockMsg');
-    if (input === ADMIN_KEY) {
-        adminUnlocked = true;
-        document.getElementById('adminLock').style.display  = 'none';
-        document.getElementById('adminPanel').style.display = 'block';
-        sessionStorage.setItem('adminUnlocked', 'true');
-        initAdminDashboard();   // loads stats, events table, subscribers, reviews, demand
+function backToRoles() {
+    document.getElementById('roleChoice').style.display    = 'block';
+    document.getElementById('attendeeAuth').style.display  = 'none';
+    document.getElementById('organizerAuth').style.display = 'none';
+    document.getElementById('authMsg').textContent = '';
+    document.getElementById('orgMsg').textContent  = '';
+}
+
+// toggle login <-> register for attendee
+function toggleAuthMode() {
+    authMode = authMode === 'login' ? 'register' : 'login';
+    const isReg = authMode === 'register';
+    document.getElementById('authConfirm').style.display     = isReg ? 'block' : 'none';
+    document.getElementById('attendeeAuthTitle').textContent = isReg ? 'Create Account' : 'Attendee Login';
+    document.getElementById('attendeeAuthSub').textContent   = isReg
+        ? 'Register with an email and password to get started.'
+        : 'Sign in to subscribe and RSVP with your email.';
+    document.getElementById('attendeeAuthBtn').textContent   = isReg ? 'Register' : 'Login';
+    document.getElementById('authToggleText').textContent    = isReg ? 'Already have an account?' : 'New to Event Hub?';
+    document.getElementById('authToggleBtn').textContent     = isReg ? 'Sign in instead' : 'Create an account';
+    document.getElementById('authMsg').textContent = '';
+}
+
+// Attendee login/register submit
+document.getElementById('attendeeAuthForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const msg      = document.getElementById('authMsg');
+    const email    = document.getElementById('authEmail').value.trim().toLowerCase();
+    const password = document.getElementById('authPassword').value;
+    const confirm  = document.getElementById('authConfirm').value;
+    if (!email || !password) return;
+
+    const users = getUsers();
+
+    if (authMode === 'register') {
+        if (users[email])          { showMsg(msg, '✗ That email is already registered. Try signing in.', 'error'); return; }
+        if (password.length < 4)   { showMsg(msg, '✗ Password must be at least 4 characters.', 'error'); return; }
+        if (password !== confirm)  { showMsg(msg, '✗ Passwords do not match.', 'error'); return; }
+        users[email] = password;
+        saveUsers(users);
     } else {
-        msg.textContent = '✗ Incorrect admin key.';
-        msg.className   = 'form-msg error';
-        setTimeout(() => { msg.textContent = ''; msg.className = 'form-msg'; }, 3000);
-        document.getElementById('adminKeyInput').value = '';
+        if (!users[email])              { showMsg(msg, '✗ No account found. Please register first.', 'error'); return; }
+        if (users[email] !== password)  { showMsg(msg, '✗ Incorrect password.', 'error'); return; }
+    }
+
+    enterAttendee(email);
+}
+
+);
+
+// Organizer password submit
+document.getElementById('organizerAuthForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const msg = document.getElementById('orgMsg');
+    const pw  = document.getElementById('orgPassword').value;
+    if (pw !== ADMIN_KEY) {
+        showMsg(msg, '✗ Incorrect admin password.', 'error');
+        document.getElementById('orgPassword').value = '';
+        return;
+    }
+    enterOrganizer();
+});
+
+// Enter the attendee experience
+function enterAttendee(email) {
+    saveSession({ role: 'attendee', email });
+    sessionStorage.setItem('subscriberEmail', email);   // RSVP/subscribe pre-fill
+    document.getElementById('userbarEmail').textContent = email;
+    const emailInput = document.getElementById('emailInput');
+    if (emailInput && !emailInput.value) emailInput.value = email;
+    showScreen('attendee');
+    window.scrollTo({ top: 0 });
+}
+
+// Enter the organizer dashboard
+function enterOrganizer() {
+    adminUnlocked = true;
+    saveSession({ role: 'organizer' });
+    showScreen('organizer');
+    initAdminDashboard();
+    window.scrollTo({ top: 0 });
+}
+
+// Logout — clear session, back to gate
+function logout() {
+    clearSession();
+    adminUnlocked = false;
+    backToRoles();
+    showScreen('gate');
+}
+
+// On load: resume a saved session, else show the gate
+function bootstrapSession() {
+    const s = getSession();
+    if (s && s.role === 'attendee' && s.email) {
+        enterAttendee(s.email);
+    } else if (s && s.role === 'organizer') {
+        enterOrganizer();
+    } else {
+        showScreen('gate');
     }
 }
 
-function lockAdmin() {
-    adminUnlocked = false;
-    sessionStorage.removeItem('adminUnlocked');
-    document.getElementById('adminLock').style.display  = 'block';
-    document.getElementById('adminPanel').style.display = 'none';
-    document.getElementById('adminKeyInput').value = '';
-}
-
-// Keep unlocked across soft refreshes within same browser tab
-if (sessionStorage.getItem('adminUnlocked') === 'true') {
-    adminUnlocked = true;
-    document.getElementById('adminLock').style.display  = 'none';
-    document.getElementById('adminPanel').style.display = 'block';
-    // stats + chips load after categories arrive — see loadCategories()
-}
-
-// Allow pressing Enter in the key input
-document.getElementById('adminKeyInput').addEventListener('keydown', e => {
-    if (e.key === 'Enter') { e.preventDefault(); unlockAdmin(); }
-});
+// ── ADMIN KEY (organizer password + lambda gate) ──
+const ADMIN_KEY = 'admin@123';   // change this to your own secret key
 
 // ── SUBSCRIBE FORM ──
 subscribeForm.addEventListener('submit', async (e) => {
@@ -808,13 +891,14 @@ let allSubscribers = [];          // [{email, categories, status}]
 let attendeesMap   = {};          // { eventId: [emails] }  (full lists, admin only)
 let explorerCat    = null;        // currently drilled-into category
 
-// ── Sub-tab navigation ──
+// ── Sub-tab navigation (sidebar links) ──
 function switchAdminSub(name) {
     document.querySelectorAll('.subpanel').forEach(p => p.classList.remove('active'));
-    document.querySelectorAll('.subnav-btn[data-sub]').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('[data-sub]').forEach(b => b.classList.remove('active'));
     document.getElementById('sub-' + name).classList.add('active');
-    const btn = document.querySelector(`.subnav-btn[data-sub="${name}"]`);
-    if (btn) btn.classList.add('active');
+    document.querySelectorAll(`[data-sub="${name}"]`).forEach(b => b.classList.add('active'));
+    const dashMain = document.querySelector('.dash-main');
+    if (dashMain) dashMain.scrollTop = 0;
 }
 
 // ── Master loader: pull everything the dashboard needs ──
@@ -1159,8 +1243,8 @@ document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && document.getElementById('editModal').style.display === 'flex') closeEditModal();
 });
 
-// ── INIT: Load categories first (populates dropdowns), then events ──
+// ── INIT: load data in background, then resume session / show gate ──
 loadCategories().finally(async () => {
     await loadEvents();
-    if (adminUnlocked) initAdminDashboard();
+    bootstrapSession();   // organizer session re-runs initAdminDashboard itself
 });
