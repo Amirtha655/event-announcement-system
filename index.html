@@ -58,8 +58,25 @@
                     <span id="authToggleText">New to Event Hub?</span>
                     <button type="button" class="link-btn" id="authToggleBtn" onclick="toggleAuthMode()">Create an account</button>
                 </p>
+                <p class="auth-toggle">
+                    <button type="button" class="link-btn" onclick="showForgot()">Forgot password?</button>
+                </p>
                 <p id="authMsg" class="form-msg"></p>
                 <button class="gate-back" onclick="backToRoles()">← Back</button>
+            </div>
+
+            <!-- Step 2c: forgot password (in-browser reset) -->
+            <div id="forgotAuth" class="gate-form" style="display:none">
+                <h2 class="card-title">Reset Password</h2>
+                <p class="card-desc">Enter your email and a new password. (Accounts live in this browser, so the reset happens here — no email is sent.)</p>
+                <form id="forgotForm" class="form-stack">
+                    <input type="email" id="forgotEmail" placeholder="your@email.com" required class="input-field" />
+                    <input type="password" id="forgotPassword" placeholder="New password" required class="input-field" />
+                    <input type="password" id="forgotConfirm" placeholder="Confirm new password" required class="input-field" />
+                    <button type="submit" class="btn btn-primary">Reset Password</button>
+                </form>
+                <p id="forgotMsg" class="form-msg"></p>
+                <button class="gate-back" onclick="backToAttendeeLogin()">← Back to login</button>
             </div>
 
             <!-- Step 2b: organizer password -->
@@ -78,72 +95,57 @@
     </div>
 
     <!-- ══════════════════════════════════════════════════════════
-         ATTENDEE APP — hero + subscribe + events feed
+         ATTENDEE APP — sidebar (Browse / My Subscriptions / In Demand)
     ═══════════════════════════════════════════════════════════ -->
     <div id="attendeeApp" class="app-shell" style="display:none">
+      <div class="dash-layout">
 
-        <!-- top user bar -->
-        <div class="userbar">
-            <span class="userbar-brand">Event<span class="accent"> Hub</span></span>
-            <div class="userbar-right">
-                <span class="userbar-email" id="userbarEmail"></span>
-                <button class="btn-lock" onclick="logout()">🚪 Logout</button>
+        <!-- SIDEBAR -->
+        <aside class="sidebar">
+            <div class="sidebar-brand">Event<span class="accent"> Hub</span><span class="sidebar-role" id="userbarEmail">Attendee</span></div>
+            <nav class="sidebar-nav">
+                <button class="side-link active" data-utab="browse" onclick="switchUserTab('browse')"><span>📚</span> Browse</button>
+                <button class="side-link"        data-utab="subs"   onclick="switchUserTab('subs')"><span>⭐</span> My Subscriptions</button>
+                <button class="side-link"        data-utab="demand" onclick="switchUserTab('demand')"><span>🔥</span> In Demand</button>
+            </nav>
+            <div class="sidebar-foot">
+                <button class="side-link ghost" onclick="logout()"><span>🚪</span> Logout</button>
             </div>
+        </aside>
+
+        <!-- MAIN -->
+        <div class="dash-main">
+
+            <!-- ═══ BROWSE: categories -> events -> detail ═══ -->
+            <div class="upanel active" id="utab-browse">
+                <h3 class="sub-section-title">📚 Browse by Category</h3>
+                <p class="card-desc">Pick a category to see its events, then open an event for full details.</p>
+                <div class="breadcrumb" id="ucrumb"></div>
+                <div id="ucatGrid" class="explorer-grid"><p class="loading-text">Loading…</p></div>
+                <div id="ueventGrid" class="explorer-grid" style="display:none"></div>
+                <div id="udetail" style="display:none"></div>
+            </div>
+
+            <!-- ═══ MY SUBSCRIPTIONS ═══ -->
+            <div class="upanel" id="utab-subs">
+                <h3 class="sub-section-title">🏷️ Categories</h3>
+                <p class="card-desc">Your subscribed categories are highlighted. Subscribe to more, or unsubscribe to stop their emails.</p>
+                <div id="allCatList" class="category-chips"><p class="loading-text">Loading…</p></div>
+
+                <h3 class="sub-section-title">📌 Saved Events</h3>
+                <p class="card-desc">Events you've subscribed to. Remove any to drop it from your list.</p>
+                <div id="mySubEvents" class="explorer-grid"><p class="loading-text">Loading…</p></div>
+            </div>
+
+            <!-- ═══ IN DEMAND ═══ -->
+            <div class="upanel" id="utab-demand">
+                <h3 class="sub-section-title">🔥 Events in Demand</h3>
+                <p class="card-desc">The most popular events right now, ranked by how many people are attending.</p>
+                <div id="uDemandList" class="demand-list"><p class="loading-text">Loading…</p></div>
+            </div>
+
         </div>
-
-        <!-- ── HERO HEADER ── -->
-        <header class="hero">
-            <div class="hero-content">
-                <span class="hero-badge"><span class="pulse-dot"></span>LIVE ANNOUNCEMENTS</span>
-                <h1>Event<span class="accent"> Hub</span></h1>
-                <p class="hero-sub">Stay ahead. Subscribe for real-time event alerts — powered by a fully serverless cloud.</p>
-                <div class="hero-stats">
-                    <div class="stat"><span class="stat-icon">⚡</span>Serverless</div>
-                    <div class="stat-sep"></div>
-                    <div class="stat"><span class="stat-icon">📬</span>Instant Alerts</div>
-                    <div class="stat-sep"></div>
-                    <div class="stat"><span class="stat-icon">🔒</span>Secure by Design</div>
-                </div>
-            </div>
-        </header>
-
-        <main class="container">
-            <!-- ── SUBSCRIBE CARD ── -->
-            <section class="glass-card card-glow-purple">
-                <div class="card-icon-row"><span class="card-icon">📨</span></div>
-                <h2 class="card-title">Subscribe to Alerts</h2>
-                <p class="card-desc">Get instant email notifications when new events drop.</p>
-                <form id="subscribeForm" class="form-stack">
-                    <input type="email" id="emailInput" placeholder="your@email.com" required class="input-field" />
-                    <select id="subscribeCategory" class="input-field" title="Choose which category of events you want to be notified about">
-                        <option value="All">All categories</option>
-                    </select>
-                    <button type="submit" class="btn btn-primary">Subscribe</button>
-                </form>
-                <p id="subscribeMsg" class="form-msg"></p>
-            </section>
-
-            <!-- ── LIVE EVENTS FEED ── -->
-            <section class="events-section">
-                <div class="feed-header">
-                    <h2 class="section-title">Live Events Feed <span id="eventCount" class="event-count"></span></h2>
-                    <input type="text" id="searchInput" placeholder="Search events..." class="input-field search-input" oninput="filterEvents()" />
-                </div>
-                <div id="eventsGrid" class="events-grid">
-                    <p class="loading-text">Loading events...</p>
-                </div>
-                <div id="pagination" class="pagination" style="display:none">
-                    <button class="btn-page" id="prevBtn" onclick="changePage(-1)">← Prev</button>
-                    <span id="pageInfo" class="page-info"></span>
-                    <button class="btn-page" id="nextBtn" onclick="changePage(1)">Next →</button>
-                </div>
-            </section>
-        </main>
-
-        <footer class="footer">
-            <p class="footer-brand">Event<span class="accent"> Hub</span></p>
-            <p>Serverless Event System &nbsp;·&nbsp; AWS Lambda · DynamoDB · SNS · API Gateway</p>
-        </footer>
+      </div>
     </div>
 
     <!-- ══════════════════════════════════════════════════════════

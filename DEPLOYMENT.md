@@ -15,6 +15,36 @@
 
 ---
 
+## ⭐ PHASE I — Unsubscribe Lambda (Attendee dashboard)
+
+Powers the attendee "Unsubscribe from category" button (really stops SNS emails).
+One Lambda + one route.
+
+### I.1 — Create `UnsubscribeFunction`
+- **Lambda → Create function** → Python 3.12.
+- **Role:** reuse the **SubscribeFunction's role** (it already has the SNS
+  permissions) — OR create a role with an inline policy allowing:
+  `sns:ListSubscriptionsByTopic`, `sns:GetSubscriptionAttributes`,
+  `sns:Unsubscribe`, `sns:SetSubscriptionAttributes` on the topic (Resource `*` is fine).
+- **Code:** paste `lambda/unsubscribe.py` → **Deploy**.
+- **Env var:** `SNS_TOPIC_ARN = arn:aws:sns:ap-south-1:647106553742:EventAnnouncementTopic`
+
+> If you reuse SubscribeFunction's role, make sure its policy includes
+> `sns:SetSubscriptionAttributes` (you may have only added Subscribe/Unsubscribe/
+> List/GetSubscriptionAttributes earlier — add SetSubscriptionAttributes).
+
+### I.2 — Add the route
+- **API Gateway → EventAnnouncementAPI → `/` → Create resource** `unsubscribe`
+  (✅ Enable CORS) → **Create method: POST** → Lambda proxy → `UnsubscribeFunction`.
+- **Deploy API → prod**.
+
+### I.3 — Test
+- Site → Attendee → My Subscriptions → a subscribed category → **×/Unsubscribe**.
+- Network tab: `POST /unsubscribe` → 200; SNS console shows the filter policy
+  updated (or the subscription removed if it was the last category).
+
+---
+
 ## ⭐ PHASE H — Admin Dashboard Lambdas (Round 3)
 
 These 3 functions power the new Admin Dashboard (events manager, subscribers

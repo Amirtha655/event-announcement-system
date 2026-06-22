@@ -123,14 +123,42 @@ document.getElementById('organizerAuthForm').addEventListener('submit', (e) => {
     enterOrganizer();
 });
 
+// Forgot-password (in-browser reset, since accounts live in localStorage)
+function showForgot() {
+    document.getElementById('attendeeAuth').style.display = 'none';
+    document.getElementById('forgotAuth').style.display   = 'block';
+    document.getElementById('forgotMsg').textContent = '';
+}
+function backToAttendeeLogin() {
+    document.getElementById('forgotAuth').style.display   = 'none';
+    document.getElementById('attendeeAuth').style.display = 'block';
+}
+document.getElementById('forgotForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const msg     = document.getElementById('forgotMsg');
+    const email   = document.getElementById('forgotEmail').value.trim().toLowerCase();
+    const pw      = document.getElementById('forgotPassword').value;
+    const confirm = document.getElementById('forgotConfirm').value;
+    const users   = getUsers();
+
+    if (!users[email])         { showMsg(msg, '✗ No account found for that email.', 'error'); return; }
+    if (pw.length < 4)         { showMsg(msg, '✗ Password must be at least 4 characters.', 'error'); return; }
+    if (pw !== confirm)        { showMsg(msg, '✗ Passwords do not match.', 'error'); return; }
+
+    users[email] = pw;
+    saveUsers(users);
+    showMsg(msg, '✓ Password reset. You can now log in.', 'success');
+    setTimeout(backToAttendeeLogin, 1200);
+});
+
 // Enter the attendee experience
 function enterAttendee(email) {
     saveSession({ role: 'attendee', email });
-    sessionStorage.setItem('subscriberEmail', email);   // RSVP/subscribe pre-fill
-    document.getElementById('userbarEmail').textContent = email;
-    const emailInput = document.getElementById('emailInput');
-    if (emailInput && !emailInput.value) emailInput.value = email;
+    sessionStorage.setItem('subscriberEmail', email);   // RSVP pre-fill
+    const badge = document.getElementById('userbarEmail');
+    if (badge) badge.textContent = email;
     showScreen('attendee');
+    initAttendeeDashboard();
     window.scrollTo({ top: 0 });
 }
 
@@ -166,38 +194,8 @@ function bootstrapSession() {
 // ── ADMIN KEY (organizer password + lambda gate) ──
 const ADMIN_KEY = 'admin@123';   // change this to your own secret key
 
-// ── SUBSCRIBE FORM ──
-subscribeForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const email = document.getElementById('emailInput').value.trim();
-    const btn = subscribeForm.querySelector('button');
-
-    btn.textContent = 'Subscribing...';
-    btn.disabled = true;
-
-    try {
-        const category = document.getElementById('subscribeCategory').value;
-        const res = await fetch(`${API_BASE}/subscribe`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email, category })
-        });
-        const data = await res.json();
-
-        if (res.ok) {
-            sessionStorage.setItem('subscriberEmail', email);   // reused for RSVP pre-fill
-            showMsg(subscribeMsg, '✓ ' + data.message, 'success');
-            subscribeForm.reset();
-        } else {
-            showMsg(subscribeMsg, '✗ ' + (data.message || 'Something went wrong'), 'error');
-        }
-    } catch (err) {
-        showMsg(subscribeMsg, '✗ Network error — check your API URL in app.js', 'error');
-    } finally {
-        btn.textContent = 'Subscribe';
-        btn.disabled = false;
-    }
-});
+// (The old standalone subscribe form was replaced by per-category subscribe
+//  buttons in the attendee dashboard — see subscribeCategory() below.)
 
 // ── CREATE EVENT FORM ──
 eventForm.addEventListener('submit', async (e) => {
@@ -248,7 +246,7 @@ eventForm.addEventListener('submit', async (e) => {
 
 // ── LOAD & RENDER EVENTS ──
 async function loadEvents() {
-    eventsGrid.innerHTML = '<p class="loading-text">Loading events...</p>';
+    if (eventsGrid) eventsGrid.innerHTML = '<p class="loading-text">Loading events...</p>';
 
     try {
         // Fetch events, feedback, and attendee counts together
@@ -261,12 +259,12 @@ async function loadEvents() {
         if (!eventsRes.ok) throw new Error('Bad response from server');
 
         allEvents = await eventsRes.json();
-        renderEvents(allEvents);
+        renderEvents(allEvents);   // no-ops if the flat feed isn't present
         handleDeepLink();
         processReminders();   // fire any due browser reminders
 
     } catch (err) {
-        eventsGrid.innerHTML = `
+        if (eventsGrid) eventsGrid.innerHTML = `
             <p class="loading-text" style="color:var(--error)">
                 Could not load events. Make sure your API_BASE URL is set correctly in app.js.
             </p>`;
@@ -336,6 +334,7 @@ function renderEvents(events) {
 }
 
 function renderPage() {
+    if (!eventsGrid) return;   // attendee page no longer has the flat feed
     const countEl    = document.getElementById('eventCount');
     const pagination = document.getElementById('pagination');
     const totalPages = Math.ceil(filteredEvents.length / PAGE_SIZE);
@@ -441,9 +440,11 @@ function changePage(dir) {
     document.querySelector('.events-section').scrollIntoView({ behavior: 'smooth' });
 }
 
-// ── SEARCH / FILTER ──
+// ── SEARCH / FILTER (legacy flat feed; only if present) ──
 function filterEvents() {
-    const query    = document.getElementById('searchInput').value.trim().toLowerCase();
+    const search = document.getElementById('searchInput');
+    if (!search) return;
+    const query    = search.value.trim().toLowerCase();
     const filtered = query ? allEvents.filter(ev => ev.title.toLowerCase().includes(query)) : allEvents;
     renderEvents(filtered);
 }
@@ -632,7 +633,14 @@ async function submitFeedback() {
             msg.className   = 'form-msg success';
             await loadFeedback();          // refresh aggregates
             renderReviews(activeEventId);  // update modal review list
-            renderPage();                  // update card rating summary
+            renderPage();                  // update card rating summary (organizer/legacy)
+            // attendee dashboard: refresh open detail rating + admin reviews if present
+            const det = document.getElementById('udetail');
+            if (det && det.style.display !== 'none') {
+                const ev = allEvents.find(e => e.eventId === activeEventId);
+                if (ev) det.innerHTML = eventDetailCard(ev);
+            }
+            if (typeof renderAdminReviews === 'function' && adminUnlocked) renderAdminReviews();
             selectedRating = 0;
             paintStars(0);
             document.getElementById('feedbackComment').value = '';
@@ -1242,6 +1250,311 @@ function renderAdminReviews() {
 document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && document.getElementById('editModal').style.display === 'flex') closeEditModal();
 });
+
+// ═══════════════════════════════════════════════════════════
+//  ATTENDEE DASHBOARD  (Browse / My Subscriptions / In Demand)
+// ═══════════════════════════════════════════════════════════
+
+// ── Per-user profile (browser-only accounts) ──
+function profileKey() {
+    const s = getSession();
+    return 'eventHubProfile:' + ((s && s.email) || 'guest');
+}
+function getProfile() {
+    try {
+        return Object.assign({ categories: [], events: [], rsvp: {} },
+                             JSON.parse(localStorage.getItem(profileKey()) || '{}'));
+    } catch { return { categories: [], events: [], rsvp: {} }; }
+}
+function saveProfile(p) { localStorage.setItem(profileKey(), JSON.stringify(p)); }
+function isEventSaved(id)  { return getProfile().events.includes(id); }
+function isCatSubscribed(c){ return getProfile().categories.includes(c); }
+function getRsvpStatus(id) { return getProfile().rsvp[id] || null; }
+function attendeeEmail()  { const s = getSession(); return (s && s.email) || sessionStorage.getItem('subscriberEmail') || ''; }
+
+// ── Sidebar tab nav ──
+function switchUserTab(name) {
+    document.querySelectorAll('.upanel').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('[data-utab]').forEach(b => b.classList.remove('active'));
+    const panel = document.getElementById('utab-' + name);
+    if (panel) panel.classList.add('active');
+    document.querySelectorAll(`[data-utab="${name}"]`).forEach(b => b.classList.add('active'));
+    const dm = document.querySelector('#attendeeApp .dash-main');
+    if (dm) dm.scrollTop = 0;
+}
+
+// ── Master init (called from enterAttendee) ──
+function initAttendeeDashboard() {
+    renderUserCategories();
+    renderMySubs();
+    renderUserDemand();
+    switchUserTab('browse');
+}
+
+// ── BROWSE: categories → events → detail ──
+function renderUserCategories() {
+    const grid = document.getElementById('ucatGrid');
+    if (!grid) return;
+    document.getElementById('ueventGrid').style.display = 'none';
+    document.getElementById('udetail').style.display = 'none';
+    grid.style.display = 'grid';
+    document.getElementById('ucrumb').innerHTML = '';
+
+    grid.innerHTML = allCategories.map(cat => {
+        const evCount = allEvents.filter(ev =>
+            (Array.isArray(ev.categories) ? ev.categories : ['General']).includes(cat)).length;
+        const sub = isCatSubscribed(cat);
+        return `
+            <div class="explorer-card" onclick="openUserCategory('${escapeHtml(cat)}')">
+                <span class="explorer-card-icon">🏷️</span>
+                <span class="explorer-card-title">${escapeHtml(cat)}</span>
+                <span class="explorer-card-meta">${evCount} event${evCount !== 1 ? 's' : ''}${sub ? ' · ✓ subscribed' : ''}</span>
+                <button class="btn-rsvp ${sub ? 'no' : ''}" style="margin-top:8px"
+                    onclick="event.stopPropagation(); ${sub ? `unsubscribeCategory('${escapeHtml(cat)}')` : `subscribeCategory('${escapeHtml(cat)}')`}">
+                    ${sub ? '🔕 Unsubscribe' : '🔔 Subscribe'}
+                </button>
+            </div>`;
+    }).join('');
+}
+
+function openUserCategory(cat) {
+    document.getElementById('ucatGrid').style.display = 'none';
+    document.getElementById('udetail').style.display = 'none';
+    const grid = document.getElementById('ueventGrid');
+    grid.style.display = 'grid';
+    document.getElementById('ucrumb').innerHTML =
+        `<button class="crumb-link" onclick="renderUserCategories()">All categories</button> <span class="crumb-sep">›</span> <span class="crumb-current">${escapeHtml(cat)}</span>`;
+
+    const evs = allEvents.filter(ev =>
+        (Array.isArray(ev.categories) ? ev.categories : ['General']).includes(cat));
+    if (!evs.length) { grid.innerHTML = '<p class="loading-text">No events in this category yet.</p>'; return; }
+
+    grid.innerHTML = evs.map(ev => `
+        <button class="explorer-card" onclick="openUserEvent('${escapeHtml(ev.eventId)}','${escapeHtml(cat)}')">
+            <span class="explorer-card-icon">📅</span>
+            <span class="explorer-card-title">${escapeHtml(ev.title)}</span>
+            <span class="explorer-card-meta">${formatDate(ev.date)} · ${attendeeCounts[ev.eventId] || 0} attending</span>
+        </button>`).join('');
+}
+
+function openUserEvent(id, fromCat) {
+    const ev = allEvents.find(e => e.eventId === id);
+    if (!ev) return;
+    document.getElementById('ucatGrid').style.display = 'none';
+    document.getElementById('ueventGrid').style.display = 'none';
+    const box = document.getElementById('udetail');
+    box.style.display = 'block';
+
+    document.getElementById('ucrumb').innerHTML =
+        `<button class="crumb-link" onclick="renderUserCategories()">All categories</button> <span class="crumb-sep">›</span> ` +
+        (fromCat ? `<button class="crumb-link" onclick="openUserCategory('${escapeHtml(fromCat)}')">${escapeHtml(fromCat)}</button> <span class="crumb-sep">›</span> ` : '') +
+        `<span class="crumb-current">${escapeHtml(ev.title)}</span>`;
+
+    box.innerHTML = eventDetailCard(ev);
+}
+
+// Build a full event detail card with all attendee actions
+function eventDetailCard(ev) {
+    const id   = escapeHtml(ev.eventId);
+    const cats = Array.isArray(ev.categories) && ev.categories.length ? ev.categories : ['General'];
+    const status = ev.status || 'upcoming';
+    const fb = feedbackMap[ev.eventId];
+    const ratingLine = fb && fb.count
+        ? `<span class="rating-stars">${'★'.repeat(Math.round(fb.avg))}${'☆'.repeat(5 - Math.round(fb.avg))}</span> <span class="rating-num">${fb.avg.toFixed(1)} (${fb.count})</span>`
+        : `<span class="rating-empty">No ratings yet</span>`;
+
+    return `
+        <div class="detail-card">
+            <h4 class="detail-title">${escapeHtml(ev.title)}</h4>
+            <div class="detail-meta">
+                <span class="status-badge status-${status}">${status}</span>
+                <span>📅 ${formatDate(ev.date)}</span>
+                <span>${cats.map(c => `<span class="cat-chip">${escapeHtml(c)}</span>`).join(' ')}</span>
+            </div>
+            ${ev.description ? `<p class="detail-desc">${escapeHtml(ev.description)}</p>` : ''}
+            <div class="rating-line" style="margin-bottom:14px">${ratingLine}</div>
+            ${eventActionRow(ev)}
+        </div>`;
+}
+
+// Action buttons row (subscribe / RSVP / review / calendar) — re-rendered in place
+function eventActionRow(ev) {
+    const id     = escapeHtml(ev.eventId);
+    const status = ev.status || 'upcoming';
+    const saved  = isEventSaved(ev.eventId);
+    const rsvp   = getRsvpStatus(ev.eventId);
+    const count  = attendeeCounts[ev.eventId] || 0;
+
+    const calBtn = parseEventDate(ev.date)
+        ? `<button class="btn-cal" onclick="window.open(googleCalUrl('${id}'),'_blank')">📅 Calendar</button>` : '';
+
+    const saveBtn = `<button class="btn-rsvp ${saved ? 'no' : ''}" onclick="toggleEventSave('${id}', this)">${saved ? '🔕 Unsubscribe' : '🔔 Subscribe to event'}</button>`;
+
+    let rsvpBtns = '';
+    if (status === 'completed') {
+        rsvpBtns = `<span class="rsvp-readonly">🎟️ ${count} attended</span>`;
+    } else {
+        rsvpBtns =
+            `<button class="btn-rsvp ${rsvp === 'going' ? 'is-on' : ''}" onclick="setRsvp('${id}','going', this)">✅ Attending <span class="rsvp-count">${count}</span></button>
+             <button class="btn-rsvp no ${rsvp === 'notgoing' ? 'is-on' : ''}" onclick="setRsvp('${id}','notgoing', this)">🚫 Not attending</button>`;
+    }
+
+    // review allowed only once attended (going) or event completed
+    const canReview = rsvp === 'going' || status === 'completed';
+    const reviewBtn = canReview
+        ? `<button class="btn-review" onclick="openFeedbackModal('${id}')">💬 Rate & Review</button>`
+        : `<button class="btn-review" disabled title="Mark yourself attending first">💬 Review (after attending)</button>`;
+
+    return `<div class="card-actions" data-actions-for="${id}">${calBtn}${saveBtn}${rsvpBtns}${reviewBtn}</div>`;
+}
+
+// Re-render just the action row(s) for an event wherever it appears
+function refreshEventActions(id) {
+    const ev = allEvents.find(e => e.eventId === id);
+    if (!ev) return;
+    document.querySelectorAll(`[data-actions-for="${CSS.escape(id)}"]`).forEach(row => {
+        row.outerHTML = eventActionRow(ev);
+    });
+}
+
+// ── Subscribe / unsubscribe to a CATEGORY (real SNS emails) ──
+async function subscribeCategory(cat) {
+    const email = attendeeEmail();
+    if (!email) return;
+    try {
+        const res = await fetch(`${API_BASE}/subscribe`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, category: cat })
+        });
+        const data = await res.json();
+        alert(res.ok ? ('✓ ' + (data.message || `Subscribed to ${cat}. Check your inbox to confirm.`))
+                     : ('✗ ' + (data.message || 'Failed')));
+        if (res.ok) {
+            const p = getProfile();
+            if (!p.categories.includes(cat)) p.categories.push(cat);
+            saveProfile(p);
+            renderUserCategories(); renderMySubs();
+        }
+    } catch { alert('✗ Network error'); }
+}
+
+async function unsubscribeCategory(cat) {
+    const email = attendeeEmail();
+    if (!email) return;
+    if (!confirm(`Stop receiving "${cat}" event emails?`)) return;
+    try {
+        const res = await fetch(`${API_BASE}/unsubscribe`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, category: cat })
+        });
+        const data = await res.json();
+        alert(res.ok ? ('✓ ' + (data.message || 'Unsubscribed.')) : ('✗ ' + (data.message || 'Failed')));
+        if (res.ok) {
+            const p = getProfile();
+            p.categories = p.categories.filter(c => c !== cat);
+            saveProfile(p);
+            renderUserCategories(); renderMySubs();
+        }
+    } catch { alert('✗ Network error'); }
+}
+
+// ── Save / remove an EVENT (local watchlist) ──
+function toggleEventSave(id, btn) {
+    const p = getProfile();
+    if (p.events.includes(id)) p.events = p.events.filter(e => e !== id);
+    else p.events.push(id);
+    saveProfile(p);
+    refreshEventActions(id);
+    renderMySubs();
+}
+
+// ── RSVP attending / not attending ──
+async function setRsvp(id, status, btn) {
+    const p = getProfile();
+    p.rsvp[id] = status;
+    saveProfile(p);
+
+    if (status === 'going') {
+        const email = attendeeEmail();
+        if (email) {
+            try {
+                const res = await fetch(`${API_BASE}/rsvp`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ eventId: id, email })
+                });
+                const data = await res.json();
+                if (res.ok && !data.duplicate) attendeeCounts[id] = (attendeeCounts[id] || 0) + 1;
+            } catch { /* count is non-critical */ }
+        }
+    }
+    refreshEventActions(id);
+    renderMySubs();
+}
+
+// ── MY SUBSCRIPTIONS ──
+function renderMySubs() {
+    // categories: show ALL, subscribed highlighted, each with a toggle
+    const catWrap = document.getElementById('allCatList');
+    if (catWrap) {
+        const subbed = getProfile().categories;
+        const ordered = [...allCategories].sort((a, b) =>
+            (subbed.includes(b) ? 1 : 0) - (subbed.includes(a) ? 1 : 0));
+        catWrap.innerHTML = ordered.map(cat => {
+            const sub = subbed.includes(cat);
+            return `<span class="manage-chip ${sub ? 'subbed' : ''}">
+                ${sub ? '✓ ' : ''}${escapeHtml(cat)}
+                <button title="${sub ? 'Unsubscribe' : 'Subscribe'}"
+                    onclick="${sub ? `unsubscribeCategory('${escapeHtml(cat)}')` : `subscribeCategory('${escapeHtml(cat)}')`}">
+                    ${sub ? '×' : '+'}
+                </button>
+            </span>`;
+        }).join('');
+    }
+
+    // saved events
+    const evWrap = document.getElementById('mySubEvents');
+    if (evWrap) {
+        const ids = getProfile().events;
+        const evs = ids.map(id => allEvents.find(e => e.eventId === id)).filter(Boolean);
+        evWrap.innerHTML = evs.length
+            ? evs.map(ev => `<div class="detail-card" style="margin-bottom:14px">
+                    <h4 class="detail-title">${escapeHtml(ev.title)}</h4>
+                    <div class="detail-meta">
+                        <span class="status-badge status-${ev.status || 'upcoming'}">${ev.status || 'upcoming'}</span>
+                        <span>📅 ${formatDate(ev.date)}</span>
+                    </div>
+                    ${eventActionRow(ev)}
+                </div>`).join('')
+            : '<p class="loading-text">No saved events yet. Subscribe to an event from Browse.</p>';
+    }
+}
+
+// ── IN DEMAND (ranked by RSVP count, public counts) ──
+function renderUserDemand() {
+    const wrap = document.getElementById('uDemandList');
+    if (!wrap) return;
+    const ranked = [...allEvents]
+        .map(ev => ({ ev, count: attendeeCounts[ev.eventId] || 0 }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 8);
+
+    if (!ranked.length || ranked.every(r => r.count === 0)) {
+        wrap.innerHTML = '<p class="loading-text">No RSVPs yet — be the first to attend an event!</p>';
+        return;
+    }
+    const max = ranked[0].count || 1;
+    wrap.innerHTML = ranked.map((r, i) => {
+        const pct = Math.round((r.count / max) * 100);
+        return `<div class="demand-row">
+            <span class="demand-rank">#${i + 1}</span>
+            <div class="demand-main">
+                <div class="demand-title">${escapeHtml(r.ev.title)}</div>
+                <div class="demand-bar"><span style="width:${pct}%"></span></div>
+            </div>
+            <span class="demand-count">${r.count} 🎟️</span>
+        </div>`;
+    }).join('');
+}
 
 // ── INIT: load data in background, then resume session / show gate ──
 loadCategories().finally(async () => {

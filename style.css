@@ -1025,6 +1025,30 @@ input[type="date"].input-field::-webkit-calendar-picker-indicator {
 .subpanel { display: none; }
 .subpanel.active { display: block; animation: tabFade 0.4s ease; }
 
+/* attendee panels (parallel to .subpanel) */
+.upanel { display: none; }
+.upanel.active { display: block; animation: tabFade 0.4s ease; }
+
+/* RSVP / subscribe toggle states */
+.btn-rsvp.no {
+    background: rgba(248,113,113,0.14) !important;
+    border-color: rgba(248,113,113,0.34) !important;
+    color: var(--error) !important;
+}
+.btn-rsvp.is-on {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+.explorer-card .btn-rsvp { width: 100%; justify-content: center; font-size: 0.78rem; }
+
+/* subscribed category chip highlight */
+.manage-chip.subbed {
+    background: rgba(52,211,153,0.14);
+    border-color: rgba(52,211,153,0.40);
+    color: var(--success);
+}
+.manage-chip.subbed button { background: rgba(248,113,113,0.18); border-color: rgba(248,113,113,0.30); color: var(--error); }
+
 /* ═══ ADMIN DATA TABLE ═══ */
 .admin-table-wrap { overflow-x: auto; margin-bottom: 8px; }
 .admin-table {
