@@ -1,31 +1,22 @@
-# ⚡ Event Hub — Serverless Event Announcement System
+# ⚡ Event Hub — Serverless Event Management Platform
 
-> A cloud-native, serverless event management platform with real-time email alerts, a dynamic glassmorphic dashboard, and enterprise-grade AWS security.
+> A cloud-native, fully serverless event platform with two role-based experiences — **Attendees** browse, subscribe, RSVP and review; **Organizers** publish events and run a live analytics dashboard. Built end-to-end on AWS, entirely within the Free Tier.
 
 <br/>
 
 ![AWS](https://img.shields.io/badge/AWS-Serverless-FF9900?style=for-the-badge&logo=amazonaws&logoColor=white)
-![Lambda](https://img.shields.io/badge/Lambda-Function-FF9900?style=for-the-badge&logo=awslambda&logoColor=white)
+![Lambda](https://img.shields.io/badge/Lambda-Python%203.12-FF9900?style=for-the-badge&logo=awslambda&logoColor=white)
 ![DynamoDB](https://img.shields.io/badge/DynamoDB-NoSQL-4053D6?style=for-the-badge&logo=amazondynamodb&logoColor=white)
-![SNS](https://img.shields.io/badge/SNS-Notifications-FF4F8B?style=for-the-badge&logo=amazonaws&logoColor=white)
+![SNS](https://img.shields.io/badge/SNS-Email%20Alerts-FF4F8B?style=for-the-badge&logo=amazonaws&logoColor=white)
 ![S3](https://img.shields.io/badge/S3-Static%20Hosting-569A31?style=for-the-badge&logo=amazons3&logoColor=white)
+![EventBridge](https://img.shields.io/badge/EventBridge-Scheduler-FF4F8B?style=for-the-badge&logo=amazonaws&logoColor=white)
 
 <br/>
 
 ## 🌐 Live Demo
 
-> **Hosted on:** Amazon S3 Static Website Hosting  
+> **Hosted on:** Amazon S3 Static Website Hosting (`ap-south-1`)
 > `http://your-bucket-name.s3-website.ap-south-1.amazonaws.com`
-
-<br/>
-
----
-
-## 📸 Preview
-
-| Lock Screen | Admin Panel | Events Feed |
-|:-----------:|:-----------:|:-----------:|
-| 🔒 Protected admin area | ✍️ Publish events with status | 📋 Live event cards with filters |
 
 <br/>
 
@@ -34,28 +25,17 @@
 ## 🏗️ Architecture
 
 ```
-Browser (S3 Static Site)
-        │
-        ▼
-Amazon API Gateway  ──── REST Endpoints ────┐
-        │                                    │
-   ┌────┴─────────────────────┐              │
-   │          │               │              │
-   ▼          ▼               ▼              │
-Subscribe  Publish       Get Events          │
- Lambda    Lambda          Lambda            │
-   │          │               │              │
-   ▼          ├──► DynamoDB   ▼              │
-  SNS         │    (Store)  DynamoDB         │
-(Subscribe)   │             (Read)           │
-              ▼                              │
-             SNS  ──► Email Subscribers      │
-         (Broadcast)                         │
-              │                              │
-              ▼                              │
-       EventBridge  ──► Reminder Lambda ─────┘
-       (Scheduler)      (1 day before)
+   Attendee  ─┐                           ┌─► DynamoDB  (Events · Attendees · Categories · Feedback)
+              ├─► Amazon S3 ─► API Gateway ─► AWS Lambda ─┤
+   Organizer ─┘   (static     (REST,         (18 funcs,   ├─► SNS  ─► category-filtered email
+                   site)       16 routes)     Python)     │
+                                                          └─◄ EventBridge (daily status cron)
 ```
+
+- **Browsers** load a static site from **S3** — no backend rendering.
+- Every action hits **API Gateway**, which proxies to a dedicated **Lambda** function.
+- Lambdas read/write **DynamoDB**, broadcast via **SNS**, and are swept daily by **EventBridge**.
+- **SNS subscription filter policies** ensure each subscriber only receives the categories they chose.
 
 <br/>
 
@@ -63,27 +43,33 @@ Subscribe  Publish       Get Events          │
 
 ## ✨ Features
 
-### 🎨 Frontend
-- **Cyber-Luxury dark theme** with glassmorphism card design
-- **Real-time event feed** — fetches live from DynamoDB on page load
-- **Search & filter** events by title instantly
-- **Event count badge** in the feed header
-- **"Posted X hours ago"** timestamp on every card
-- **Event status badges** — Upcoming / Ongoing / Completed
-- **Pagination** — 6 events per page with Prev/Next navigation
-- **Responsive design** — works on mobile and desktop
+### 🎟️ Attendee experience
+- **Role-based entry** — choose Attendee or Organizer at the landing gate
+- **Login / Register / Forgot-password** (browser-based accounts)
+- **Browse by category** → drill into events → full event details
+- **Subscribe to categories** → real email alerts via SNS (only the categories you pick)
+- **Subscribe to events** → personal watchlist in *My Subscriptions*
+- **RSVP** — mark *Attending* / *Not attending*, reflected live
+- **Rate & review** events (unlocked after attending)
+- **Events in demand** — ranked by RSVP count
+- **Add to Google Calendar** & browser reminders
+- **Unsubscribe** from any category (truly stops emails) or event
 
-### 🔒 Security
-- **Admin lock screen** — password-protected publish & delete
-- **IAM least-privilege roles** — each Lambda has only the permissions it needs
-- **No wildcard (`*`) permissions** anywhere in the architecture
-- **XSS protection** — all user-generated content is HTML-escaped before rendering
+### 🛠️ Organizer dashboard
+- **Password-gated** control centre with a sidebar layout
+- **Overview** — live stats (subscribers, events, reviews, RSVPs) + demand leaderboard
+- **Add / edit / delete** events
+- **Manage categories** — add or remove, extensible at runtime
+- **Subscribers explorer** — category → event → see exactly who *receives*, who's *attending*, and who's *not attending* (with emails)
+- **Reviews** — every rating and comment grouped by event
 
-### ☁️ Backend
-- **3 decoupled Lambda functions** — subscribe, publish, fetch
-- **Dual-action event pipeline** — single publish triggers DynamoDB write + SNS broadcast simultaneously
-- **EventBridge Scheduler** — auto-sends reminder emails 1 day before each event (9 AM IST)
-- **CloudWatch Analytics** — dashboard tracking invocations, errors, and latency per function
+### ☁️ Platform
+- **18 decoupled Lambda functions** — one responsibility each
+- **Category-filtered notifications** using SNS `FilterPolicy` + message attributes
+- **Idempotent APIs** — RSVP upserts, safe re-subscribe, optimistic-concurrency status updates
+- **EventBridge cron** — auto-transitions events Upcoming → Ongoing → Completed (Asia/Kolkata)
+- **IAM least-privilege** — every function scoped to only the resources it needs
+- **XSS-safe** — all user content HTML-escaped before render
 
 <br/>
 
@@ -93,15 +79,14 @@ Subscribe  Publish       Get Events          │
 
 | Layer | Technology |
 |-------|-----------|
-| **Frontend** | HTML5, CSS3 (Glassmorphism), Vanilla JavaScript |
+| **Frontend** | HTML5, CSS3 (glassmorphism, dark theme), Vanilla JavaScript |
 | **Hosting** | Amazon S3 Static Website Hosting |
-| **API Layer** | Amazon API Gateway (REST) |
+| **API** | Amazon API Gateway (REST) |
 | **Compute** | AWS Lambda (Python 3.12) |
 | **Database** | Amazon DynamoDB (NoSQL) |
-| **Messaging** | Amazon SNS (Simple Notification Service) |
+| **Messaging** | Amazon SNS (filtered email subscriptions) |
 | **Scheduling** | Amazon EventBridge Scheduler |
-| **Monitoring** | Amazon CloudWatch |
-| **Security** | AWS IAM (Least-Privilege Roles) |
+| **Security** | AWS IAM (least-privilege roles) |
 
 <br/>
 
@@ -111,113 +96,94 @@ Subscribe  Publish       Get Events          │
 
 ```
 event-anouncement/
-│
-├── index.html        # Main UI — hero, subscribe form, admin panel, events feed
-├── style.css         # Cyber-luxury dark theme, glassmorphism, responsive styles
-├── app.js            # All frontend logic — API calls, search, pagination, admin lock
+├── index.html        # Gate + Attendee app + Organizer dashboard + modals
+├── style.css         # Dark glassmorphic theme, sidebar layout, responsive
+├── app.js            # All frontend logic (auth, dashboards, API calls)
+├── lambda/           # 18 Python Lambda sources (version-controlled)
+├── DEPLOYMENT.md     # Step-by-step AWS deploy guide (phases A–J)
 └── README.md         # You are here
 ```
 
-### Lambda Functions (deployed in AWS)
+### Lambda functions (`lambda/`)
 
-```
-SubscribeFunction     → Adds email to SNS topic
-PublishEventFunction  → Saves event to DynamoDB + broadcasts via SNS + schedules reminder
-GetEventsFunction     → Reads all events from DynamoDB
-DeleteEventFunction   → Removes event from DynamoDB
-ReminderLambda        → Triggered by EventBridge 1 day before event — sends reminder email
-```
+| Function | Purpose |
+|----------|---------|
+| `subscribe.py` | Subscribe an email to a category (SNS + filter policy) |
+| `unsubscribe.py` | Remove a category from a user's SNS filter (or unsubscribe fully) |
+| `publish_event.py` | Save event to DynamoDB + broadcast via SNS |
+| `get_events.py` | List all events |
+| `update_event.py` | Edit an existing event (admin) |
+| `delete_event.py` | Delete an event + cancel its reminder schedule |
+| `update_status.py` | Daily cron — auto-transition event statuses |
+| `rsvp.py` | Record/​update RSVP status (going / notgoing) |
+| `get_attendee_counts.py` | Public attending counts per event |
+| `get_attendees.py` | Admin — attendee list + status per event |
+| `get_categories.py` | List categories |
+| `add_category.py` / `remove_category.py` | Admin category management |
+| `submit_feedback.py` / `get_feedback.py` | Ratings & reviews |
+| `admin_stats.py` | Aggregated dashboard stats (admin) |
+| `get_subscribers.py` | Admin — all subscribers + their categories |
+| `reminder.py` | Event-day reminder email (EventBridge target) |
 
 <br/>
 
 ---
 
-## 🚀 Setup Guide
+## 🚀 Deployment
 
-### Prerequisites
-- AWS Account (Free Tier)
-- Basic knowledge of AWS Console
+Full click-by-click instructions live in **[DEPLOYMENT.md](DEPLOYMENT.md)** (region `ap-south-1`).
 
-### Step 1 — AWS Resources
-Create the following in `ap-south-1` (Mumbai):
+**Quick outline:**
+1. **DynamoDB** — create `Events`, `Attendees`, `Categories`, `Feedback`.
+2. **SNS** — create `EventAnnouncementTopic`.
+3. **IAM** — least-privilege role per Lambda.
+4. **Lambda** — deploy the 18 functions from `lambda/` with their env vars.
+5. **API Gateway** — wire the routes (CORS on) and deploy to `prod`.
+6. **EventBridge** — daily `update_status` cron (`30 18 * * ? *` UTC = 00:00 IST).
+7. **Frontend** — set `API_BASE` + `ADMIN_KEY` in `app.js`, upload `index.html`, `style.css`, `app.js` to S3.
 
-| Resource | Name |
-|----------|------|
-| DynamoDB Table | `Events` (Partition key: `eventId`) |
-| SNS Topic | `EventAnnouncementTopic` |
-| IAM Role | `SubscribeLambdaRole` |
-| IAM Role | `PublishLambdaRole` |
-| IAM Role | `GetEventsLambdaRole` |
-| IAM Role | `EventBridgeSchedulerRole` |
-
-### Step 2 — Deploy Lambda Functions
-Deploy all 5 Lambda functions with their respective IAM roles and environment-specific ARNs.
-
-### Step 3 — Configure API Gateway
-Create a REST API with these endpoints:
-
-| Method | Path | Lambda |
-|--------|------|--------|
-| POST | `/subscribe` | SubscribeFunction |
-| POST | `/create-event` | PublishEventFunction |
-| GET | `/get-events` | GetEventsFunction |
-| DELETE | `/delete-event` | DeleteEventFunction |
-
-Deploy to stage: `prod`
-
-### Step 4 — Configure Frontend
-In `app.js` line 3, replace the API base URL:
+### Configure the frontend
 ```js
+// app.js
 const API_BASE = 'https://YOUR_API_ID.execute-api.ap-south-1.amazonaws.com/prod';
+const ADMIN_KEY = 'your-secret-key';   // organizer password + admin-lambda gate
 ```
 
-In `app.js` line 27, set your admin key:
-```js
-const ADMIN_KEY = 'your-secret-key';
+<br/>
+
+---
+
+## ✅ End-to-end testing
+
+A full test script (backend health check + attendee flow + organizer flow + cross-checks) is in **[DEPLOYMENT.md](DEPLOYMENT.md)**. Quick backend smoke test:
+
+```bash
+BASE="https://YOUR_API_ID.execute-api.ap-south-1.amazonaws.com/prod"
+curl -s -o /dev/null -w "%{http_code}\n" "$BASE/get-events"            # 200
+curl -s -o /dev/null -w "%{http_code}\n" "$BASE/get-attendee-counts"   # 200
+curl -s "$BASE/admin-stats?adminKey=your-secret-key"                   # JSON stats
 ```
 
-### Step 5 — Deploy to S3
-1. Create an S3 bucket with static website hosting enabled
-2. Set bucket policy to allow public `s3:GetObject`
-3. Upload `index.html`, `style.css`, `app.js`
-4. Access via the S3 website endpoint URL
+<br/>
+
+---
+
+## 🎯 Key learnings
+
+- Designing **decoupled serverless microservices** with single responsibilities
+- **SNS filter policies** so each subscriber only gets relevant emails
+- **Idempotent, optimistic-concurrency** API design (RSVP upserts, status sweeps)
+- **IAM least-privilege** scoping for every function
+- Building a **role-based SPA** on a static host with API-driven data
+- **Event-driven automation** with EventBridge — zero servers, scales to zero
 
 <br/>
 
 ---
 
-## 🔐 IAM Permissions Summary
+## 💸 Cost
 
-| Role | Permissions |
-|------|------------|
-| `SubscribeLambdaRole` | `sns:Subscribe` on topic ARN only |
-| `PublishLambdaRole` | `sns:Publish`, `dynamodb:PutItem`, `dynamodb:DeleteItem`, `scheduler:CreateSchedule`, `iam:PassRole` |
-| `GetEventsLambdaRole` | `dynamodb:Scan` on table ARN only |
-| `EventBridgeSchedulerRole` | `lambda:InvokeFunction` on ReminderLambda ARN only |
-
-<br/>
-
----
-
-## 📊 CloudWatch Dashboard
-
-The `EventHubAnalytics` CloudWatch dashboard tracks:
-- 📬 **Subscriptions** — `SubscribeFunction` invocation count
-- 👀 **Page visits** — `GetEventsFunction` invocation count  
-- 📝 **Events created** — `PublishEventFunction` invocation count
-- ❌ **Errors** — Lambda error count across all functions
-
-<br/>
-
----
-
-## 🎯 Key Learnings
-
-- Designing **decoupled serverless microservices** with isolated responsibilities
-- Implementing **IAM least-privilege security** at every layer
-- Building **event-driven pipelines** where one action triggers multiple downstream effects
-- Using **EventBridge Scheduler** for time-based automation without managing any servers
-- Deploying and hosting **static frontends on S3** with API-driven dynamic content
+Designed to run entirely within the **AWS Free Tier** — S3, Lambda, DynamoDB, API Gateway, SNS, and EventBridge usage for a portfolio-scale app stays at effectively **$0**.
 
 <br/>
 
@@ -225,13 +191,11 @@ The `EventHubAnalytics` CloudWatch dashboard tracks:
 
 ## 👩‍💻 Author
 
-**Amirtha Venkatesan**  
-[![GitHub](https://img.shields.io/badge/GitHub-Profile-181717?style=flat&logo=github)](https://github.com/your-username)
+**Amirtha Venkatesan**
+[![GitHub](https://img.shields.io/badge/GitHub-Amirtha655-181717?style=flat&logo=github)](https://github.com/Amirtha655)
 
 <br/>
 
 ---
 
-<p align="center">
-  Built with ☁️ on AWS &nbsp;|&nbsp; Serverless · Scalable · Secure
-</p>
+<p align="center">Built with ☁️ on AWS &nbsp;|&nbsp; Serverless · Scalable · Secure</p>
