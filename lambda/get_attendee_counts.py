@@ -12,16 +12,21 @@ CORS_HEADERS = {
 
 
 def lambda_handler(event, context):
-    """Returns a {eventId: count} map of confirmed RSVPs."""
+    """Returns a {eventId: count} map of people ATTENDING (status == 'going').
+
+    Rows with no 'status' attribute are treated as 'going' for backward
+    compatibility with RSVPs recorded before the status field existed.
+    """
     try:
         items = dynamodb.Table(TABLE_NAME).scan(
-            ProjectionExpression='eventId'
+            ProjectionExpression='eventId, #s',
+            ExpressionAttributeNames={'#s': 'status'}
         ).get('Items', [])
 
         counts = {}
         for item in items:
             eid = item.get('eventId')
-            if eid:
+            if eid and item.get('status', 'going') == 'going':
                 counts[eid] = counts.get(eid, 0) + 1
 
         return {

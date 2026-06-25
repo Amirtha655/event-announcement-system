@@ -14,10 +14,11 @@ CORS_HEADERS = {
 
 
 def lambda_handler(event, context):
-    """Admin-only: returns the full attendee list per event.
+    """Admin-only: returns the full attendee list (with RSVP status) per event.
 
     Query: ?adminKey=<key>. Returns:
-      { "attendees": { "<eventId>": ["a@x.com", "b@y.com"] } }
+      { "attendees": { "<eventId>": [ {"email": "a@x.com", "status": "going"} ] } }
+    Rows with no 'status' default to 'going' (backward compat).
     """
     try:
         params = event.get('queryStringParameters') or {}
@@ -38,7 +39,10 @@ def lambda_handler(event, context):
             em  = it.get('email')
             if not eid or not em:
                 continue
-            grouped.setdefault(eid, []).append(em)
+            grouped.setdefault(eid, []).append({
+                'email':  em,
+                'status': it.get('status', 'going')
+            })
 
         return _resp(200, {'attendees': grouped})
 

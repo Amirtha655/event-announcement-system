@@ -896,7 +896,7 @@ async function loadAdminStats() {
 
 // extra admin state
 let allSubscribers = [];          // [{email, categories, status}]
-let attendeesMap   = {};          // { eventId: [emails] }  (full lists, admin only)
+let attendeesMap   = {};          // { eventId: [{email,status}] }  (admin only)
 let explorerCat    = null;        // currently drilled-into category
 
 // ── Sub-tab navigation (sidebar links) ──
@@ -929,9 +929,10 @@ function refreshAdminData() {
     Promise.all([loadEvents(), loadFeedback()]).then(() => initAdminDashboard());
 }
 
-// helper: attendee count for an event (prefer full admin map)
+// helper: attendee count for an event (people GOING; prefer full admin map)
 function rsvpCountFor(eventId) {
-    if (attendeesMap[eventId]) return attendeesMap[eventId].length;
+    const rows = attendeesMap[eventId];
+    if (rows) return rows.filter(r => (r.status || 'going') === 'going').length;
     return attendeeCounts[eventId] || 0;
 }
 
@@ -1171,11 +1172,10 @@ function openExplorerEvent(eventId) {
     );
     const audienceEmails = audience.map(s => s.email);
 
-    const attending = attendeesMap[eventId] || [];
-    const attendingSet = new Set(attending.map(e => e.toLowerCase()));
-
-    // not attending = audience who haven't RSVPed
-    const notAttending = audienceEmails.filter(e => !attendingSet.has(e.toLowerCase()));
+    // RSVP rows now carry a status: split into attending (going) / not attending (notgoing)
+    const rows = attendeesMap[eventId] || [];
+    const attending    = rows.filter(r => (r.status || 'going') === 'going').map(r => r.email);
+    const notAttending = rows.filter(r => r.status === 'notgoing').map(r => r.email);
 
     const list = (arr, empty) => arr.length
         ? `<ul class="people-list">${arr.map(e => `<li>${escapeHtml(e)}</li>`).join('')}</ul>`
@@ -1197,8 +1197,8 @@ function openExplorerEvent(eventId) {
                     ${list(attending, 'No RSVPs yet.')}
                 </div>
                 <div class="audience-col">
-                    <div class="audience-head">⏳ Not attending <span class="audience-num">${notAttending.length}</span></div>
-                    ${list(notAttending, 'Everyone in the audience has RSVPed!')}
+                    <div class="audience-head">🚫 Not attending <span class="audience-num">${notAttending.length}</span></div>
+                    ${list(notAttending, 'Nobody marked not attending.')}
                 </div>
                 <div class="audience-col">
                     <div class="audience-head">📨 Receives this <span class="audience-num">${audienceEmails.length}</span></div>
@@ -1395,8 +1395,8 @@ function eventActionRow(ev) {
         rsvpBtns = `<span class="rsvp-readonly">🎟️ ${count} attended</span>`;
     } else {
         rsvpBtns =
-            `<button class="btn-rsvp ${rsvp === 'going' ? 'is-on' : ''}" onclick="setRsvp('${id}','going', this)">✅ Attending <span class="rsvp-count">${count}</span></button>
-             <button class="btn-rsvp no ${rsvp === 'notgoing' ? 'is-on' : ''}" onclick="setRsvp('${id}','notgoing', this)">🚫 Not attending</button>`;
+            `<button class="rsvp-choice go ${rsvp === 'going' ? 'active' : ''}" onclick="setRsvp('${id}','going', this)">✅ Attending <span class="rsvp-count">${count}</span></button>
+             <button class="rsvp-choice no ${rsvp === 'notgoing' ? 'active' : ''}" onclick="setRsvp('${id}','notgoing', this)">🚫 Not attending</button>`;
     }
 
     // review allowed only once attended (going) or event completed
@@ -1470,25 +1470,27 @@ function toggleEventSave(id, btn) {
 
 // ── RSVP attending / not attending ──
 async function setRsvp(id, status, btn) {
+    // 1) optimistic: save + repaint immediately so the choice reflects at once
     const p = getProfile();
     p.rsvp[id] = status;
     saveProfile(p);
-
-    if (status === 'going') {
-        const email = attendeeEmail();
-        if (email) {
-            try {
-                const res = await fetch(`${API_BASE}/rsvp`, {
-                    method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ eventId: id, email })
-                });
-                const data = await res.json();
-                if (res.ok && !data.duplicate) attendeeCounts[id] = (attendeeCounts[id] || 0) + 1;
-            } catch { /* count is non-critical */ }
-        }
-    }
     refreshEventActions(id);
     renderMySubs();
+
+    // 2) persist to the backend (both 'going' and 'notgoing' are stored)
+    const email = attendeeEmail();
+    if (!email) return;
+    try {
+        const res = await fetch(`${API_BASE}/rsvp`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ eventId: id, email, status })
+        });
+        if (res.ok) {
+            await loadAttendeeCounts();   // resync the "N attending" count
+            refreshEventActions(id);
+            renderUserDemand();
+        }
+    } catch { /* count is non-critical; UI already reflects the choice */ }
 }
 
 // ── MY SUBSCRIPTIONS ──

@@ -15,6 +15,30 @@
 
 ---
 
+## ⭐ PHASE J — RSVP status (Attending / Not attending)
+
+Lets attendees mark **Attending** or **Not attending**, stores the choice, and
+shows both in the organizer's Subscribers explorer. **No new tables / routes /
+IAM** — just redeploy 3 existing functions with the updated source.
+
+| Function | Paste this file | What changed |
+|---|---|---|
+| `RsvpFunction` | `lambda/rsvp.py` | Accepts `status` (going/notgoing); upserts it |
+| `GetAttendeeCountsFunction` | `lambda/get_attendee_counts.py` | Counts only `going` |
+| `GetAttendeesFunction` | `lambda/get_attendees.py` | Returns `{email,status}` per attendee |
+
+Steps for each: **Lambda → open the function → Code tab → paste the file →
+Deploy.** No env-var or permission changes. (No API Gateway redeploy needed —
+the routes already exist.)
+
+Then re-upload `app.js` + `style.css` to S3 and hard-refresh.
+
+**Test:** Attendee → open an event → **Attending** (fills green) → Organizer →
+Subscribers → that event → you appear under **Attending**. Switch to **Not
+attending** → after the organizer hits **⟳ Refresh**, you move to **Not attending**.
+
+---
+
 ## ⭐ PHASE I — Unsubscribe Lambda (Attendee dashboard)
 
 Powers the attendee "Unsubscribe from category" button (really stops SNS emails).
