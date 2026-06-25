@@ -929,10 +929,18 @@ function refreshAdminData() {
     Promise.all([loadEvents(), loadFeedback()]).then(() => initAdminDashboard());
 }
 
+// normalise an attendee row that may be a plain email string (old lambda) or
+// a {email, status} object (new lambda) — keeps the dashboard working either way
+function normAttendee(r) {
+    return (typeof r === 'string')
+        ? { email: r, status: 'going' }
+        : { email: r.email, status: r.status || 'going' };
+}
+
 // helper: attendee count for an event (people GOING; prefer full admin map)
 function rsvpCountFor(eventId) {
     const rows = attendeesMap[eventId];
-    if (rows) return rows.filter(r => (r.status || 'going') === 'going').length;
+    if (rows) return rows.map(normAttendee).filter(r => r.status === 'going').length;
     return attendeeCounts[eventId] || 0;
 }
 
@@ -1172,9 +1180,10 @@ function openExplorerEvent(eventId) {
     );
     const audienceEmails = audience.map(s => s.email);
 
-    // RSVP rows now carry a status: split into attending (going) / not attending (notgoing)
-    const rows = attendeesMap[eventId] || [];
-    const attending    = rows.filter(r => (r.status || 'going') === 'going').map(r => r.email);
+    // RSVP rows now carry a status: split into attending (going) / not attending (notgoing).
+    // normAttendee tolerates the old (string) and new ({email,status}) lambda shapes.
+    const rows = (attendeesMap[eventId] || []).map(normAttendee);
+    const attending    = rows.filter(r => r.status === 'going').map(r => r.email);
     const notAttending = rows.filter(r => r.status === 'notgoing').map(r => r.email);
 
     const list = (arr, empty) => arr.length
